@@ -10,7 +10,16 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from crm.models import Category, Client, Event, ExpenseLine, StaffRole
+from crm.models import (
+    Category,
+    Client,
+    Employee,
+    Event,
+    EventStaffPayment,
+    ExpenseLine,
+    MonthlyHallRent,
+    StaffRole,
+)
 from crm.services.events import EventValidationError, cancel_event, confirm_event
 from crm.services.overlap import OverlapError
 
@@ -18,10 +27,13 @@ from .serializers import (
     CalendarEventBriefSerializer,
     CategorySerializer,
     ClientSerializer,
+    EmployeeSerializer,
     EventDetailSerializer,
     EventListSerializer,
     EventSerializer,
+    EventStaffPaymentSerializer,
     ExpenseLineSerializer,
+    MonthlyHallRentSerializer,
     StaffRoleSerializer,
 )
 
@@ -29,15 +41,68 @@ from .serializers import (
 def _parse_dt(raw, *, end_of_day=False):
     if not raw:
         return None
-    dt = parse_datetime(raw)
-    if dt is None:
-        d = parse_date(raw)
-        if d is None:
-            return None
+    # Prefer date-only path so end_of_day works for YYYY-MM-DD query params
+    # (some Django versions may also accept date-only in parse_datetime as midnight).
+    d = parse_date(raw) if len(str(raw).strip()) <= 10 else None
+    if d is not None and "T" not in str(raw) and " " not in str(raw).strip():
         dt = datetime.combine(d, time.max if end_of_day else time.min)
+    else:
+        dt = parse_datetime(raw)
+        if dt is None:
+            d = parse_date(raw)
+            if d is None:
+                return None
+            dt = datetime.combine(d, time.max if end_of_day else time.min)
     if timezone.is_naive(dt):
         dt = timezone.make_aware(dt, timezone.get_current_timezone())
     return dt
+
+
+def _months_overlapping(start, end):
+    """Yield (year, month) pairs overlapping [start, end] inclusive by local dates."""
+    tz = timezone.get_current_timezone()
+    cur = start.astimezone(tz).date().replace(day=1)
+    end_date = end.astimezone(tz).date()
+    while cur <= end_date:
+        yield cur.year, cur.month
+        if cur.month == 12:
+            cur = cur.replace(year=cur.year + 1, month=1)
+        else:
+            cur = cur.replace(month=cur.month + 1)
+
+
+def _hall_rent_total(start, end) -> Decimal:
+    pairs = list(_months_overlapping(start, end))
+    if not pairs:
+        return Decimal("0")
+    q = Q()
+    for year, month in pairs:
+        q |= Q(year=year, month=month)
+    total = MonthlyHallRent.objects.filter(q).aggregate(s=Sum("amount"))["s"]
+    return total if total is not None else Decimal("0")
+
+
+def _sum_event_money(events):
+    events = list(events)
+    revenue = sum((e.revenue for e in events), Decimal("0"))
+    event_ids = [e.pk for e in events]
+    expenses = (
+        ExpenseLine.objects.filter(event_id__in=event_ids).aggregate(s=Sum("amount"))["s"]
+        or Decimal("0")
+    )
+    staff = (
+        EventStaffPayment.objects.filter(event_id__in=event_ids).aggregate(s=Sum("amount"))[
+            "s"
+        ]
+        or Decimal("0")
+    )
+    by_kind_rows = (
+        ExpenseLine.objects.filter(event_id__in=event_ids)
+        .values("kind")
+        .annotate(total=Sum("amount"))
+    )
+    expenses_by_kind = {row["kind"]: row["total"] for row in by_kind_rows}
+    return revenue, expenses, staff, expenses_by_kind
 
 
 @api_view(["GET"])
@@ -78,6 +143,46 @@ class ClientViewSet(viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class EmployeeViewSet(viewsets.ModelViewSet):
+    queryset = Employee.objects.all()
+    serializer_class = EmployeeSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        role = self.request.query_params.get("role")
+        if role:
+            qs = qs.filter(role=role)
+        active = self.request.query_params.get("is_active")
+        if active is not None and active != "":
+            qs = qs.filter(
+                is_active=str(active).lower() in ("1", "true", "yes")
+            )
+        q = self.request.query_params.get("q")
+        if q:
+            qs = qs.filter(Q(name__icontains=q) | Q(phone__icontains=q))
+        return qs
+
+
+class MonthlyHallRentViewSet(viewsets.ModelViewSet):
+    queryset = MonthlyHallRent.objects.all()
+    serializer_class = MonthlyHallRentSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        year = self.request.query_params.get("year")
+        month = self.request.query_params.get("month")
+        if year:
+            qs = qs.filter(year=year)
+        if month:
+            qs = qs.filter(month=month)
+        return qs
+
+
 class EventViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
@@ -85,7 +190,14 @@ class EventViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = Event.objects.select_related("client").prefetch_related(
             "categories",
-            Prefetch("expense_lines", queryset=ExpenseLine.objects.select_related("staff_role")),
+            Prefetch(
+                "expense_lines",
+                queryset=ExpenseLine.objects.select_related("staff_role"),
+            ),
+            Prefetch(
+                "staff_payments",
+                queryset=EventStaffPayment.objects.select_related("employee"),
+            ),
         )
         params = self.request.query_params
         if status_f := params.get("status"):
@@ -159,10 +271,32 @@ class EventViewSet(viewsets.ModelViewSet):
         line = serializer.save(event=event)
         return Response(ExpenseLineSerializer(line).data, status=status.HTTP_201_CREATED)
 
+    @action(detail=True, methods=["get", "post"], url_path="staff-payments")
+    def staff_payments(self, request, pk=None):
+        event = self.get_object()
+        if request.method == "GET":
+            rows = event.staff_payments.select_related("employee")
+            return Response(EventStaffPaymentSerializer(rows, many=True).data)
+
+        data = {**request.data, "event": event.pk}
+        serializer = EventStaffPaymentSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        row = serializer.save(event=event)
+        return Response(
+            EventStaffPaymentSerializer(row).data, status=status.HTTP_201_CREATED
+        )
+
 
 class ExpenseLineViewSet(viewsets.ModelViewSet):
     queryset = ExpenseLine.objects.select_related("staff_role", "event")
     serializer_class = ExpenseLineSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+
+
+class EventStaffPaymentViewSet(viewsets.ModelViewSet):
+    queryset = EventStaffPayment.objects.select_related("employee", "event")
+    serializer_class = EventStaffPaymentSerializer
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "patch", "delete", "head", "options"]
 
@@ -238,6 +372,14 @@ class CalendarView(APIView):
 
 
 class StatsSummaryView(APIView):
+    """
+    Stats for period by event.starts_at.
+
+    Top-level totals: booked events + overlapping monthly hall rent.
+    `forecast`: theory profit from bookings (same booked set; +drafts if include_drafts).
+    `realized` / `upcoming`: split relative to now (past vs future starts_at).
+    """
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -269,18 +411,72 @@ class StatsSummaryView(APIView):
             "yes",
         )
         base = Event.objects.filter(starts_at__gte=start, starts_at__lte=end)
-        booked = base.filter(status=Event.Status.BOOKED).prefetch_related("expense_lines")
-        revenue_total = sum((e.revenue for e in booked), Decimal("0"))
-        expenses_total = (
-            ExpenseLine.objects.filter(event__in=booked).aggregate(s=Sum("amount"))["s"]
-            or Decimal("0")
+        booked = list(
+            base.filter(status=Event.Status.BOOKED).prefetch_related(
+                "expense_lines", "staff_payments"
+            )
         )
-        by_kind_rows = (
-            ExpenseLine.objects.filter(event__in=booked)
-            .values("kind")
-            .annotate(total=Sum("amount"))
+        forecast_events = list(booked)
+        if include_drafts:
+            forecast_events = list(
+                base.filter(
+                    status__in=[Event.Status.BOOKED, Event.Status.DRAFT]
+                ).prefetch_related("expense_lines", "staff_payments")
+            )
+
+        revenue_total, expenses_total, staff_total, expenses_by_kind = _sum_event_money(
+            booked
         )
-        expenses_by_kind = {row["kind"]: row["total"] for row in by_kind_rows}
+        hall_rent_total = _hall_rent_total(start, end)
+        profit_total = revenue_total - expenses_total - staff_total - hall_rent_total
+
+        f_rev, f_exp, f_staff, _ = _sum_event_money(forecast_events)
+        f_hall = hall_rent_total
+        theory_net = f_rev - f_exp - f_staff - f_hall
+
+        now_aware = timezone.now()
+        past_booked = [e for e in booked if e.starts_at <= now_aware]
+        future_booked = [e for e in booked if e.starts_at > now_aware]
+        r_rev, r_exp, r_staff, _ = _sum_event_money(past_booked)
+        # Hall rent for realized: months that already started overlapping period∩(-∞, now]
+        realized_end = min(end, now_aware)
+        realized_hall = (
+            _hall_rent_total(start, realized_end) if start <= realized_end else Decimal("0")
+        )
+        u_rev, u_exp, u_staff, _ = _sum_event_money(future_booked)
+        upcoming_start = max(start, now_aware)
+        upcoming_hall = (
+            _hall_rent_total(upcoming_start, end) if upcoming_start <= end else Decimal("0")
+        )
+        # Avoid double-counting same month in both splits: upcoming_hall = total - realized
+        # months already counted in realized stay there; for overlapping current month,
+        # assign full month to realized if month has begun. Simple approach above may
+        # double-count current month. Prefer: upcoming_hall = hall_rent_total - realized_hall
+        # only when periods don't share months incorrectly.
+        # Use exclusive month assignment instead:
+        past_months = set(_months_overlapping(start, realized_end)) if start <= realized_end else set()
+        all_months = set(_months_overlapping(start, end))
+        future_months = all_months - past_months
+        if future_months:
+            q = Q()
+            for year, month in future_months:
+                q |= Q(year=year, month=month)
+            upcoming_hall = (
+                MonthlyHallRent.objects.filter(q).aggregate(s=Sum("amount"))["s"]
+                or Decimal("0")
+            )
+        else:
+            upcoming_hall = Decimal("0")
+        if past_months:
+            q = Q()
+            for year, month in past_months:
+                q |= Q(year=year, month=month)
+            realized_hall = (
+                MonthlyHallRent.objects.filter(q).aggregate(s=Sum("amount"))["s"]
+                or Decimal("0")
+            )
+        else:
+            realized_hall = Decimal("0")
 
         return Response(
             {
@@ -291,14 +487,46 @@ class StatsSummaryView(APIView):
                 "events_booked": base.filter(status=Event.Status.BOOKED).count(),
                 "events_draft": base.filter(status=Event.Status.DRAFT).count(),
                 "events_cancelled": base.filter(status=Event.Status.CANCELLED).count(),
+                # Booked events in period + hall rent for overlapping months
                 "revenue_total": revenue_total,
                 "expenses_total": expenses_total,
-                "profit_total": revenue_total - expenses_total,
+                "staff_payments_total": staff_total,
+                "hall_rent_total": hall_rent_total,
+                "profit_total": profit_total,
                 "expenses_by_kind": expenses_by_kind,
-                **(
-                    {"include_drafts": True}
-                    if include_drafts
-                    else {}
-                ),
+                "forecast": {
+                    "description": (
+                        "Теоретическая прибыль по броням в периоде "
+                        "(сумма существующих бронирований, не ML)."
+                    ),
+                    "statuses_included": (
+                        ["booked", "draft"] if include_drafts else ["booked"]
+                    ),
+                    "events_count": len(forecast_events),
+                    "expected_revenue": f_rev,
+                    "event_expenses": f_exp,
+                    "staff_payments": f_staff,
+                    "hall_rent": f_hall,
+                    "theory_net_profit": theory_net,
+                },
+                "realized": {
+                    "description": "События со starts_at <= сейчас + аренда за прошедшие месяцы периода.",
+                    "events_booked": len(past_booked),
+                    "revenue_total": r_rev,
+                    "expenses_total": r_exp,
+                    "staff_payments_total": r_staff,
+                    "hall_rent_total": realized_hall,
+                    "profit_total": r_rev - r_exp - r_staff - realized_hall,
+                },
+                "upcoming": {
+                    "description": "Будущие booked в периоде + аренда за ещё не начавшиеся месяцы.",
+                    "events_booked": len(future_booked),
+                    "expected_revenue": u_rev,
+                    "event_expenses": u_exp,
+                    "staff_payments": u_staff,
+                    "hall_rent": upcoming_hall,
+                    "theory_net_profit": u_rev - u_exp - u_staff - upcoming_hall,
+                },
+                **({"include_drafts": True} if include_drafts else {}),
             }
         )

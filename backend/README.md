@@ -1,6 +1,6 @@
 # CRMBanket Backend
 
-Django 5 + DRF + SQLite API for banquet-hall CRM. Contract: project `docs/architecture.md` + `internal/api-contract.json`.
+Django 5 + DRF + SQLite API for banquet-hall CRM. Contract: project `docs/architecture.md` + `internal/api-contract.json` (wave 2 extensions below).
 
 ## Requirements
 
@@ -18,7 +18,8 @@ copy .env.example .env
 # edit .env — set DJANGO_SECRET_KEY, optional TELEGRAM_*
 python manage.py migrate
 python manage.py seed_demo
-python manage.py runserver 127.0.0.1:8000
+# Prefer 8001 if 8000 is busy on this machine
+python manage.py runserver 127.0.0.1:8001
 ```
 
 `seed_demo` creates:
@@ -26,7 +27,7 @@ python manage.py runserver 127.0.0.1:8000
 - admin user `admin` / `admin123` (override with `--username` / `--password`)
 - prints API **Token**
 - StaffRole + Category seeds
-- sample clients / events / expenses
+- Employees, monthly hall rent, sample clients / events / food expenses / staff payouts / deposits
 
 Only seed dictionaries + admin:
 
@@ -46,75 +47,92 @@ python manage.py seed_demo --no-demo
 | `TELEGRAM_ALLOWED_CHAT_IDS` | optional allow-list (comma-separated). Empty = allow all |
 | `TELEGRAM_WEBHOOK_URL` | optional; document only for deploy |
 
-Frontend Vite env: `VITE_API_BASE_URL=http://127.0.0.1:8000`
+Frontend Vite env: `VITE_API_BASE_URL=http://127.0.0.1:8001`
 
 ## Auth
 
 ```powershell
-curl -X POST http://127.0.0.1:8000/api/auth/login/ -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"admin123\"}"
+curl -X POST http://127.0.0.1:8001/api/auth/login/ -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"admin123\"}"
 ```
 
 Use header: `Authorization: Token <token>`
 
-```powershell
-curl http://127.0.0.1:8000/api/auth/me/ -H "Authorization: Token <token>"
-curl -X POST http://127.0.0.1:8000/api/auth/logout/ -H "Authorization: Token <token>"
-curl http://127.0.0.1:8000/api/health/
-```
+## Wave 2 finance changes
+
+### Employees
+
+`CRUD /api/employees/` — filter `?role=cook|waiter|manager`, `?is_active=true`, `?q=`.
+
+Roles (Russian labels): `cook` Повар, `waiter` Официант, `manager` Менеджер.
+
+### Event staff payouts (not anonymous role salaries)
+
+- Model `EventStaffPayment`: `event`, `employee`, `amount`, `comment?`
+- Nested: `GET/POST /api/events/{id}/staff-payments/`
+- Top-level: `PATCH/DELETE /api/staff-payments/{id}/`
+- On create/update event, optional `staff_payments: [{employee, amount, comment?}]` **replaces** the set
+- Event read fields: `staff_payments` (detail), `staff_payments_total`, `profit = revenue − expenses_total − staff_payments_total`
+
+### Expense kinds (per event)
+
+Kept: `food_*`, `unexpected` (comment ≥ 3 chars).
+
+**Removed:**
+
+- `rent` — use monthly hall rent API
+- `salary_*` — use `EventStaffPayment` with a concrete employee
+
+Migration `0002_wave2_employees_rent_deposits` **deletes** old `rent` / `salary_*` expense lines (cannot map anonymous role salaries to employees). Re-enter payouts via staff payments; rent via `/api/hall-rents/`.
+
+### Monthly hall rent
+
+`CRUD /api/hall-rents/` — fields `year`, `month` (1–12), `amount`, `comment?`. Unique `(year, month)`. Filters `?year=&month=`.
+
+Included in `/api/stats/summary/` as `hall_rent_total` for months overlapping `from`/`to`.
+
+### Deposits / payment on Event
+
+| Field | Meaning |
+| --- | --- |
+| `banquet_total` | Полная стоимость (when `revenue_mode=banquet_total`) |
+| `deposit_amount` | Предоплата |
+| `deposit_paid_at` | Дата внесения предоплаты (optional) |
+| `amount_paid` | Сколько внесено всего, включая предоплату |
+| `is_fully_paid` | Checkbox; auto-set `true` when `amount_paid >= revenue` on save |
+
+### Stats / forecast
+
+`GET /api/stats/summary/?from=&to=&include_drafts=`
+
+| Field | Meaning |
+| --- | --- |
+| `revenue_total` / `expenses_total` / `staff_payments_total` / `hall_rent_total` / `profit_total` | Booked events in period + overlapping monthly rents |
+| `forecast.*` | Theory from bookings (`expected_revenue`, `event_expenses`, `staff_payments`, `hall_rent`, `theory_net_profit`) — not ML |
+| `realized.*` | Past booked (`starts_at <= now`) + rents for months already started |
+| `upcoming.*` | Future booked + rents for remaining months |
+
+`include_drafts=true` adds draft events into `forecast` only.
 
 ## Sample API calls
 
 ```powershell
 $H = @{ Authorization = "Token <token>"; "Content-Type" = "application/json" }
+$base = "http://127.0.0.1:8001"
 
-# Clients
-Invoke-RestMethod http://127.0.0.1:8000/api/clients/ -Headers $H
-Invoke-RestMethod http://127.0.0.1:8000/api/clients/ -Method POST -Headers $H -Body '{"full_name":"Тест","phone":"89001230000"}'
-
-# Events
-Invoke-RestMethod "http://127.0.0.1:8000/api/events/" -Headers $H
-Invoke-RestMethod "http://127.0.0.1:8000/api/calendar/?from=2026-11-01&to=2026-12-31" -Headers $H
-Invoke-RestMethod "http://127.0.0.1:8000/api/stats/summary/?from=2026-11-01&to=2026-12-31" -Headers $H
-
-# Nested expenses
-Invoke-RestMethod "http://127.0.0.1:8000/api/events/1/expenses/" -Method POST -Headers $H -Body '{"kind":"rent","amount":10000}'
-```
-
-curl equivalents:
-
-```bash
-TOKEN=...
-curl -H "Authorization: Token $TOKEN" "http://127.0.0.1:8000/api/stats/summary/?from=2026-11-01&to=2026-12-31"
-curl -H "Authorization: Token $TOKEN" "http://127.0.0.1:8000/api/calendar/?from=2026-12-01&to=2026-12-31"
+Invoke-RestMethod "$base/api/employees/" -Headers $H
+Invoke-RestMethod "$base/api/hall-rents/" -Method POST -Headers $H -Body '{"year":2026,"month":12,"amount":120000}'
+Invoke-RestMethod "$base/api/events/1/staff-payments/" -Method POST -Headers $H -Body '{"employee":1,"amount":15000}'
+Invoke-RestMethod "$base/api/stats/summary/?from=2026-11-01&to=2026-12-31" -Headers $H
+Invoke-RestMethod "$base/api/events/1/expenses/" -Method POST -Headers $H -Body '{"kind":"food_meat","amount":10000}'
 ```
 
 ## Telegram bot (long polling)
 
 ```powershell
-# .env must contain TELEGRAM_BOT_TOKEN
 python manage.py run_telegram_bot
 ```
 
-Example message:
-
-```
-Клиент: Иван Петров
-Телефон: +79001234567
-Дата: 05.12.2026
-Гости: 80
-Средний чек: 4500
-Тип: Свадьба
-```
-
 Phone `8…` is normalized to `+7…` for Client upsert matching.
-
-Update:
-
-```
-обновить 10
-гости 85
-средний чек 4800
-```
 
 ### Optional webhook (deploy)
 
@@ -142,3 +160,4 @@ python manage.py test crm telegram_bot
 - Overlap check is application-level (race possible under parallel requests).
 - Webhook view returns JSON reply text but does not itself call Telegram `sendMessage` (use long polling locally).
 - Token in localStorage on SPA is acceptable only for single-admin local MVP.
+- Legacy rent/salary expense rows are dropped on migrate — restore manually if needed.

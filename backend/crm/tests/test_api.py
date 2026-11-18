@@ -6,9 +6,17 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from crm.models import Client, Event, ExpenseLine, StaffRole
-from crm.management.commands.seed_demo import STAFF_ROLES, CATEGORIES
-from crm.models import Category
+from crm.management.commands.seed_demo import CATEGORIES, STAFF_ROLES
+from crm.models import (
+    Category,
+    Client,
+    Employee,
+    Event,
+    EventStaffPayment,
+    ExpenseLine,
+    MonthlyHallRent,
+    StaffRole,
+)
 
 
 class ApiSmokeTests(APITestCase):
@@ -32,9 +40,22 @@ class ApiSmokeTests(APITestCase):
             guests=10,
             avg_check=Decimal("1000"),
             revenue_mode=Event.RevenueMode.AVG_CHECK,
+            deposit_amount=Decimal("2000"),
+            amount_paid=Decimal("2000"),
+            is_fully_paid=False,
         )
         ExpenseLine.objects.create(
-            event=self.event, kind=ExpenseLine.Kind.RENT, amount=Decimal("2000")
+            event=self.event, kind=ExpenseLine.Kind.FOOD_MEAT, amount=Decimal("2000")
+        )
+        self.employee = Employee.objects.create(
+            name="Анна", role=Employee.Role.WAITER, phone="+79001110001"
+        )
+        EventStaffPayment.objects.create(
+            event=self.event, employee=self.employee, amount=Decimal("1500")
+        )
+        local = timezone.localtime(self.event.starts_at)
+        MonthlyHallRent.objects.create(
+            year=local.year, month=local.month, amount=Decimal("5000")
         )
 
     def test_health(self):
@@ -46,13 +67,24 @@ class ApiSmokeTests(APITestCase):
     def test_phone_normalized_on_client(self):
         self.assertEqual(self.person.phone, "+79001112233")
 
-    def test_stats_summary(self):
-        r = self.client.get("/api/stats/summary/")
+    def test_stats_summary_includes_staff_and_rent(self):
+        local = timezone.localtime(self.event.starts_at)
+        day = local.date()
+        r = self.client.get(
+            f"/api/stats/summary/?from={day.isoformat()}&to={day.isoformat()}"
+        )
         self.assertEqual(r.status_code, 200)
         self.assertEqual(Decimal(str(r.data["revenue_total"])), Decimal("10000"))
         self.assertEqual(Decimal(str(r.data["expenses_total"])), Decimal("2000"))
-        self.assertEqual(Decimal(str(r.data["profit_total"])), Decimal("8000"))
+        self.assertEqual(Decimal(str(r.data["staff_payments_total"])), Decimal("1500"))
+        self.assertEqual(Decimal(str(r.data["hall_rent_total"])), Decimal("5000"))
+        self.assertEqual(Decimal(str(r.data["profit_total"])), Decimal("1500"))
         self.assertEqual(r.data["events_booked"], 1)
+        forecast = r.data["forecast"]
+        self.assertEqual(Decimal(str(forecast["expected_revenue"])), Decimal("10000"))
+        self.assertEqual(Decimal(str(forecast["theory_net_profit"])), Decimal("1500"))
+        self.assertIn("upcoming", r.data)
+        self.assertIn("realized", r.data)
 
     def test_calendar_includes_cancelled_and_busy(self):
         start = timezone.now() + timedelta(days=10)
@@ -106,9 +138,154 @@ class ApiSmokeTests(APITestCase):
         self.assertEqual(r.status_code, 200)
         raw = r.data["starts_at"]
         self.assertIsInstance(raw, str)
-        # False-Z pattern was "...T18:00:00Z" for a 15:00 UTC instant in Moscow.
         parsed = parse_datetime(raw)
         self.assertIsNotNone(parsed)
         if timezone.is_naive(parsed):
             parsed = timezone.make_aware(parsed, timezone.utc)
         self.assertEqual(parsed, self.event.starts_at)
+
+    def test_employees_crud_and_role_filter(self):
+        r = self.client.post(
+            "/api/employees/",
+            {
+                "name": "Пётр",
+                "role": "cook",
+                "phone": "89002223344",
+                "notes": "сменный",
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data["role"], "cook")
+        self.assertEqual(r.data["role_display"], "Повар")
+        self.assertEqual(r.data["phone"], "+79002223344")
+        emp_id = r.data["id"]
+
+        r = self.client.get("/api/employees/?role=cook")
+        self.assertEqual(r.status_code, 200)
+        ids = [row["id"] for row in r.data["results"]]
+        self.assertIn(emp_id, ids)
+        self.assertTrue(all(row["role"] == "cook" for row in r.data["results"]))
+
+        r = self.client.patch(
+            f"/api/employees/{emp_id}/",
+            {"is_active": False},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.data["is_active"])
+
+    def test_hall_rents_crud_unique_month(self):
+        r = self.client.post(
+            "/api/hall-rents/",
+            {"year": 2030, "month": 6, "amount": "99000", "comment": "июнь"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(Decimal(str(r.data["amount"])), Decimal("99000"))
+
+        r2 = self.client.post(
+            "/api/hall-rents/",
+            {"year": 2030, "month": 6, "amount": "1000"},
+            format="json",
+        )
+        self.assertEqual(r2.status_code, 400)
+
+        r = self.client.get("/api/hall-rents/?year=2030&month=6")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(r.data), 1)
+
+    def test_event_deposits_and_staff_payments_on_detail(self):
+        r = self.client.get(f"/api/events/{self.event.pk}/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(Decimal(str(r.data["deposit_amount"])), Decimal("2000"))
+        self.assertEqual(Decimal(str(r.data["amount_paid"])), Decimal("2000"))
+        self.assertFalse(r.data["is_fully_paid"])
+        self.assertEqual(Decimal(str(r.data["staff_payments_total"])), Decimal("1500"))
+        self.assertEqual(len(r.data["staff_payments"]), 1)
+        self.assertEqual(r.data["staff_payments"][0]["employee"], self.employee.pk)
+
+        r = self.client.patch(
+            f"/api/events/{self.event.pk}/",
+            {
+                "amount_paid": "10000",
+                "is_fully_paid": True,
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data["is_fully_paid"])
+        self.assertEqual(Decimal(str(r.data["amount_paid"])), Decimal("10000"))
+
+    def test_nested_staff_payments_replace_on_create(self):
+        cook = Employee.objects.create(name="Повар", role=Employee.Role.COOK)
+        start = timezone.now() + timedelta(days=40)
+        r = self.client.post(
+            "/api/events/",
+            {
+                "client": self.person.pk,
+                "title": "С персоналом",
+                "starts_at": start.isoformat(),
+                "ends_at": (start + timedelta(hours=4)).isoformat(),
+                "status": "booked",
+                "guests": 20,
+                "avg_check": "2000",
+                "revenue_mode": "avg_check",
+                "deposit_amount": "5000",
+                "amount_paid": "5000",
+                "staff_payments": [
+                    {"employee": cook.pk, "amount": "8000", "comment": "смена"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.data)
+        event_id = r.data["id"]
+        detail = self.client.get(f"/api/events/{event_id}/")
+        self.assertEqual(len(detail.data["staff_payments"]), 1)
+        self.assertEqual(
+            Decimal(str(detail.data["staff_payments_total"])), Decimal("8000")
+        )
+        self.assertEqual(
+            Decimal(str(detail.data["profit"])),
+            Decimal("40000") - Decimal("8000"),
+        )
+
+    def test_reject_legacy_rent_and_salary_kinds(self):
+        r = self.client.post(
+            f"/api/events/{self.event.pk}/expenses/",
+            {"kind": "rent", "amount": "1000"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 400)
+
+        r = self.client.post(
+            f"/api/events/{self.event.pk}/expenses/",
+            {"kind": "salary_waiter", "amount": "1000"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 400)
+
+    def test_forecast_include_drafts(self):
+        start = timezone.now() + timedelta(days=15)
+        Event.objects.create(
+            client=self.person,
+            title="Черновик",
+            starts_at=start,
+            ends_at=start + timedelta(hours=3),
+            status=Event.Status.DRAFT,
+            guests=5,
+            avg_check=Decimal("1000"),
+            revenue_mode=Event.RevenueMode.AVG_CHECK,
+        )
+        day0 = timezone.localtime(self.event.starts_at).date()
+        day1 = timezone.localtime(start).date()
+        r = self.client.get(
+            f"/api/stats/summary/?from={day0.isoformat()}&to={day1.isoformat()}&include_drafts=true"
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["forecast"]["statuses_included"], ["booked", "draft"])
+        self.assertEqual(r.data["forecast"]["events_count"], 2)
+        self.assertEqual(
+            Decimal(str(r.data["forecast"]["expected_revenue"])), Decimal("15000")
+        )
