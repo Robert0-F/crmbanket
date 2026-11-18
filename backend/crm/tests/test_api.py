@@ -97,3 +97,18 @@ class ApiSmokeTests(APITestCase):
         )
         self.assertEqual(r.status_code, 409)
         self.assertEqual(r.data.get("code"), "overlap")
+
+    def test_datetime_json_round_trips_instant(self):
+        """API must not stamp local wall-clock with a false trailing Z."""
+        from django.utils.dateparse import parse_datetime
+
+        r = self.client.get(f"/api/events/{self.event.pk}/")
+        self.assertEqual(r.status_code, 200)
+        raw = r.data["starts_at"]
+        self.assertIsInstance(raw, str)
+        # False-Z pattern was "...T18:00:00Z" for a 15:00 UTC instant in Moscow.
+        parsed = parse_datetime(raw)
+        self.assertIsNotNone(parsed)
+        if timezone.is_naive(parsed):
+            parsed = timezone.make_aware(parsed, timezone.utc)
+        self.assertEqual(parsed, self.event.starts_at)
