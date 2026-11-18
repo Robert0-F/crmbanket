@@ -1,0 +1,40 @@
+# CRMBanket — one public entry on host port 18081 (SPA + /api proxy).
+# Optional backend debug port: 18082.
+# Do not use 8000 / 5173 / 80 / 3000 on the host.
+
+services:
+  backend:
+    build:
+      context: ./backend
+    env_file:
+      - .env
+    environment:
+      DJANGO_DB_PATH: /data/db.sqlite3
+    volumes:
+      - crm_sqlite:/data
+    ports:
+      # Optional direct API access for debugging (Token auth).
+      - "0.0.0.0:18082:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Same-origin relative /api — never bake 127.0.0.1 into the browser bundle.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+    ports:
+      - "0.0.0.0:18081:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  crm_sqlite:

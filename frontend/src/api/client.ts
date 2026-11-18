@@ -3,7 +3,13 @@ import type { ApiErrorBody } from './types'
 const TOKEN_KEY = 'crmbanket_token'
 
 export function getApiBaseUrl(): string {
-  return (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8001').replace(/\/$/, '')
+  // Empty / unset → same-origin relative `/api` (Docker/nginx). Never default to 127.0.0.1
+  // in production builds — that breaks phone/LAN access.
+  const raw = import.meta.env.VITE_API_BASE_URL
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return ''
+  }
+  return String(raw).replace(/\/$/, '')
 }
 
 export function getToken(): string | null {
@@ -39,14 +45,20 @@ type RequestOptions = Omit<RequestInit, 'body'> & {
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
-  const url = new URL(path.startsWith('http') ? path : `${getApiBaseUrl()}${path}`)
+  const base = getApiBaseUrl()
+  const joined = path.startsWith('http') ? path : `${base}${path}`
+  // Relative base: parse against a dummy origin, return path+search for same-origin fetch.
+  const url = joined.startsWith('http')
+    ? new URL(joined)
+    : new URL(joined || '/', 'http://local.invalid')
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null || value === '') continue
       url.searchParams.set(key, String(value))
     }
   }
-  return url.toString()
+  if (joined.startsWith('http')) return url.toString()
+  return `${url.pathname}${url.search}`
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -71,7 +83,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     })
   } catch {
     throw new ApiError(0, {
-      detail: 'Сервер недоступен. Проверьте, что Django запущен на порту 8001.',
+      detail: 'Сервер недоступен. Проверьте, что backend запущен и доступен.',
       code: 'network',
     })
   }

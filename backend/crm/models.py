@@ -1,10 +1,13 @@
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Sum
 
 
 class StaffRole(models.Model):
+    """Legacy справочник ролей (MVP seed). Зарплаты на событии — через Employee + EventStaffPayment."""
+
     code = models.SlugField("Код", unique=True, max_length=64)
     name_ru = models.CharField("Название", max_length=128)
     is_active = models.BooleanField("Активна", default=True)
@@ -17,6 +20,30 @@ class StaffRole(models.Model):
 
     def __str__(self) -> str:
         return self.name_ru
+
+
+class Employee(models.Model):
+    class Role(models.TextChoices):
+        COOK = "cook", "Повар"
+        WAITER = "waiter", "Официант"
+        MANAGER = "manager", "Менеджер"
+
+    name = models.CharField("Имя", max_length=255)
+    role = models.CharField("Роль", max_length=16, choices=Role.choices)
+    phone = models.CharField("Телефон", max_length=32, blank=True, null=True)
+    birth_date = models.DateField("Дата рождения", blank=True, null=True)
+    notes = models.TextField("Заметки", blank=True, default="")
+    is_active = models.BooleanField("Активен", default=True)
+    created_at = models.DateTimeField("Создан", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлён", auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "Сотрудник"
+        verbose_name_plural = "Сотрудники"
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.get_role_display()})"
 
 
 class Category(models.Model):
@@ -92,8 +119,24 @@ class Event(models.Model):
         "Средний чек", max_digits=12, decimal_places=2, blank=True, null=True
     )
     banquet_total = models.DecimalField(
-        "Сумма банкета", max_digits=12, decimal_places=2, blank=True, null=True
+        "Полная стоимость банкета", max_digits=12, decimal_places=2, blank=True, null=True
     )
+    deposit_amount = models.DecimalField(
+        "Предоплата", max_digits=12, decimal_places=2, blank=True, null=True, default=None
+    )
+    deposit_paid_at = models.DateField(
+        "Дата внесения предоплаты", blank=True, null=True
+    )
+    amount_paid = models.DecimalField(
+        "Оплачено всего",
+        max_digits=12,
+        decimal_places=2,
+        blank=True,
+        null=True,
+        default=None,
+        help_text="Сколько внесено всего, включая предоплату",
+    )
+    is_fully_paid = models.BooleanField("Полностью оплачено", default=False)
     revenue_mode = models.CharField(
         "Режим выручки",
         max_length=16,
@@ -134,30 +177,36 @@ class Event(models.Model):
         return total if total is not None else Decimal("0")
 
     @property
+    def staff_payments_total(self) -> Decimal:
+        total = self.staff_payments.aggregate(s=Sum("amount"))["s"]
+        return total if total is not None else Decimal("0")
+
+    @property
     def profit(self) -> Decimal:
-        return self.revenue - self.expenses_total
+        return self.revenue - self.expenses_total - self.staff_payments_total
 
     @property
     def is_busy_on_calendar(self) -> bool:
         return self.status == self.Status.BOOKED
 
+    def sync_fully_paid(self) -> None:
+        """Если amount_paid задан и есть целевая сумма — выставить is_fully_paid."""
+        paid = self.amount_paid
+        if paid is None:
+            return
+        target = self.revenue
+        if target > 0:
+            self.is_fully_paid = Decimal(paid) >= target
+
 
 class ExpenseLine(models.Model):
     class Kind(models.TextChoices):
-        RENT = "rent", "Аренда"
         FOOD_MEAT = "food_meat", "Еда: мясо"
         FOOD_FRUIT = "food_fruit", "Еда: фрукты"
         FOOD_VEG = "food_veg", "Еда: овощи"
         FOOD_SWEET = "food_sweet", "Еда: сладкое"
         FOOD_GRAINS = "food_grains", "Еда: крупы"
         FOOD_OTHER = "food_other", "Еда: другое"
-        SALARY_WAITER = "salary_waiter", "Зарплата: официант"
-        SALARY_COOK = "salary_cook", "Зарплата: повар"
-        SALARY_HOSTESS = "salary_hostess", "Зарплата: хостес"
-        SALARY_CLEANER = "salary_cleaner", "Зарплата: уборщик"
-        SALARY_MANAGER = "salary_manager", "Зарплата: менеджер"
-        SALARY_DJ = "salary_dj", "Зарплата: диджей"
-        SALARY_DECORATOR = "salary_decorator", "Зарплата: декоратор"
         UNEXPECTED = "unexpected", "Непредвиденные"
 
     event = models.ForeignKey(
@@ -187,3 +236,63 @@ class ExpenseLine(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_kind_display()}: {self.amount}"
+
+
+class EventStaffPayment(models.Model):
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.CASCADE,
+        related_name="staff_payments",
+        verbose_name="Мероприятие",
+    )
+    employee = models.ForeignKey(
+        Employee,
+        on_delete=models.PROTECT,
+        related_name="event_payments",
+        verbose_name="Сотрудник",
+    )
+    amount = models.DecimalField("Сумма", max_digits=12, decimal_places=2)
+    comment = models.CharField("Комментарий", max_length=500, blank=True, default="")
+    created_at = models.DateTimeField("Создан", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлён", auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Выплата сотруднику"
+        verbose_name_plural = "Выплаты сотрудникам"
+        unique_together = [("event", "employee")]
+
+    def __str__(self) -> str:
+        return f"{self.employee}: {self.amount}"
+
+
+class MonthlyHallRent(models.Model):
+    year = models.PositiveIntegerField("Год")
+    month = models.PositiveIntegerField("Месяц")
+    amount = models.DecimalField("Сумма", max_digits=12, decimal_places=2)
+    comment = models.CharField("Комментарий", max_length=500, blank=True, default="")
+    created_at = models.DateTimeField("Создан", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлён", auto_now=True)
+
+    class Meta:
+        ordering = ["-year", "-month"]
+        verbose_name = "Аренда зала (месяц)"
+        verbose_name_plural = "Аренда зала (по месяцам)"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["year", "month"], name="uniq_monthly_hall_rent_year_month"
+            ),
+            models.CheckConstraint(
+                check=models.Q(month__gte=1, month__lte=12),
+                name="monthly_hall_rent_month_range",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.month:02d}.{self.year}: {self.amount}"
+
+    def clean(self):
+        if self.month is not None and not (1 <= int(self.month) <= 12):
+            raise ValidationError({"month": "Месяц должен быть от 1 до 12."})
+        if self.amount is not None and self.amount < 0:
+            raise ValidationError({"amount": "Сумма не может быть отрицательной."})

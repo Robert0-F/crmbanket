@@ -1,0 +1,9 @@
+# Optional local overrides. Copy to docker-compose.override.yml (gitignored by Docker Compose convention).
+# Example: bind-mount SQLite to ./data instead of a named volume.
+#
+# services:
+#   backend:
+#     volumes:
+#       - ./data:/data
+#     environment:
+#       GUNICORN_WORKERS: "1"

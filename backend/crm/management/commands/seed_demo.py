@@ -6,7 +6,16 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 
-from crm.models import Category, Client, Event, ExpenseLine, StaffRole
+from crm.models import (
+    Category,
+    Client,
+    Employee,
+    Event,
+    EventStaffPayment,
+    ExpenseLine,
+    MonthlyHallRent,
+    StaffRole,
+)
 
 
 STAFF_ROLES = [
@@ -28,7 +37,7 @@ CATEGORIES = [
 
 
 class Command(BaseCommand):
-    help = "Создаёт admin, StaffRole/Category seed и демо-данные."
+    help = "Создаёт admin, справочники и демо-данные (wave 2: сотрудники, аренда, депозиты)."
 
     def add_arguments(self, parser):
         parser.add_argument("--username", default="admin")
@@ -73,8 +82,36 @@ class Command(BaseCommand):
             self.stdout.write("Демо уже есть — пропускаю события.")
             return
 
-        tz = timezone.get_current_timezone()
         base = timezone.localtime().replace(hour=18, minute=0, second=0, microsecond=0)
+        now_local = timezone.localtime()
+
+        emp_waiter = Employee.objects.create(
+            name="Анна Официантова",
+            role=Employee.Role.WAITER,
+            phone="+79001110001",
+        )
+        emp_cook = Employee.objects.create(
+            name="Пётр Поваров",
+            role=Employee.Role.COOK,
+            phone="+79001110002",
+        )
+        Employee.objects.create(
+            name="Ольга Менеджерова",
+            role=Employee.Role.MANAGER,
+            phone="+79001110003",
+        )
+
+        MonthlyHallRent.objects.update_or_create(
+            year=now_local.year,
+            month=now_local.month,
+            defaults={"amount": Decimal("120000"), "comment": "Аренда текущего месяца"},
+        )
+        next_month = (now_local.replace(day=1) + timedelta(days=32)).replace(day=1)
+        MonthlyHallRent.objects.update_or_create(
+            year=next_month.year,
+            month=next_month.month,
+            defaults={"amount": Decimal("120000"), "comment": "Аренда следующего месяца"},
+        )
 
         c1 = Client.objects.create(
             full_name="Иван Петров", phone="+79001234567", notes="VIP"
@@ -97,6 +134,10 @@ class Command(BaseCommand):
             avg_check=Decimal("4500"),
             revenue_mode=Event.RevenueMode.AVG_CHECK,
             source=Event.Source.MANUAL,
+            deposit_amount=Decimal("50000"),
+            deposit_paid_at=now_local.date(),
+            amount_paid=Decimal("50000"),
+            is_fully_paid=False,
         )
         e1.categories.add(wedding)
 
@@ -110,6 +151,10 @@ class Command(BaseCommand):
             banquet_total=Decimal("250000"),
             revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
             source=Event.Source.TELEGRAM,
+            deposit_amount=Decimal("100000"),
+            deposit_paid_at=now_local.date(),
+            amount_paid=Decimal("250000"),
+            is_fully_paid=True,
         )
         e2.categories.add(corp)
 
@@ -134,31 +179,21 @@ class Command(BaseCommand):
             avg_check=Decimal("2000"),
         )
 
-        waiter = StaffRole.objects.get(code="waiter")
-        cook = StaffRole.objects.get(code="cook")
-        ExpenseLine.objects.create(
-            event=e1, kind=ExpenseLine.Kind.RENT, amount=Decimal("50000")
-        )
         ExpenseLine.objects.create(
             event=e1, kind=ExpenseLine.Kind.FOOD_MEAT, amount=Decimal("80000")
-        )
-        ExpenseLine.objects.create(
-            event=e1,
-            kind=ExpenseLine.Kind.SALARY_WAITER,
-            amount=Decimal("30000"),
-            staff_role=waiter,
-        )
-        ExpenseLine.objects.create(
-            event=e1,
-            kind=ExpenseLine.Kind.SALARY_COOK,
-            amount=Decimal("40000"),
-            staff_role=cook,
         )
         ExpenseLine.objects.create(
             event=e2,
             kind=ExpenseLine.Kind.UNEXPECTED,
             amount=Decimal("15000"),
             comment="Срочный ремонт света",
+        )
+
+        EventStaffPayment.objects.create(
+            event=e1, employee=emp_waiter, amount=Decimal("30000")
+        )
+        EventStaffPayment.objects.create(
+            event=e1, employee=emp_cook, amount=Decimal("40000")
         )
 
         self.stdout.write(self.style.SUCCESS("Демо-данные созданы."))

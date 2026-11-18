@@ -47,6 +47,7 @@ def save_event(event: Event, *, category_codes: list[str] | None = None) -> Even
         assert_no_booked_overlap(event.starts_at, event.ends_at, exclude_pk=event.pk)
 
     with transaction.atomic():
+        event.sync_fully_paid()
         event.save()
         if category_codes is not None:
             from crm.models import Category
