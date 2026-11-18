@@ -1,8 +1,15 @@
 node_modules/
 dist/
 .venv/
+backend/.venv/
 __pycache__/
+**/__pycache__/
+*.py[cod]
 *.pyc
 .env
+backend/.env
 *.local
+*.sqlite3
+backend/db.sqlite3
 .DS_Store
+*.log

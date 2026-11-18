@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CRMBanket MVP API contract",
+  "version": "0.1.0",
+  "basePath": "/api",
+  "auth": {
+    "type": "Token",
+    "header": "Authorization: Token <key>",
+    "public": ["POST /auth/login/", "GET /health/"]
+  },
+  "enums": {
+    "EventStatus": ["draft", "booked", "cancelled"],
+    "RevenueMode": ["banquet_total", "avg_check"],
+    "EventSource": ["manual", "telegram"],
+    "ExpenseKind": [
+      "rent",
+      "food_meat",
+      "food_fruit",
+      "food_veg",
+      "food_sweet",
+      "food_grains",
+      "food_other",
+      "salary_waiter",
+      "salary_cook",
+      "salary_hostess",
+      "salary_cleaner",
+      "salary_manager",
+      "salary_dj",
+      "salary_decorator",
+      "unexpected"
+    ],
+    "CategoryKind": ["event_type", "expense_group", "other"]
+  },
+  "models": {
+    "Client": {
+      "id": "integer",
+      "full_name": "string",
+      "phone": "string|null",
+      "telegram_username": "string|null",
+      "notes": "string",
+      "created_at": "datetime",
+      "updated_at": "datetime"
+    },
+    "Event": {
+      "id": "integer",
+      "client": "integer|ClientInline",
+      "client_detail": "ClientBrief (read)",
+      "title": "string|null",
+      "starts_at": "datetime",
+      "ends_at": "datetime",
+      "status": "EventStatus",
+      "guests": "integer|null",
+      "avg_check": "number|null",
+      "banquet_total": "number|null",
+      "revenue_mode": "RevenueMode",
+      "revenue": "number (read, computed)",
+      "expenses_total": "number (read, computed)",
+      "profit": "number (read, computed)",
+      "source": "EventSource",
+      "notes": "string",
+      "categories": "string[] (category codes)",
+      "expense_lines": "ExpenseLine[] (detail only)",
+      "created_at": "datetime",
+      "updated_at": "datetime"
+    },
+    "ExpenseLine": {
+      "id": "integer",
+      "event": "integer",
+      "kind": "ExpenseKind",
+      "amount": "number",
+      "comment": "string",
+      "staff_role": "integer|null",
+      "staff_role_detail": "StaffRole|null (read)"
+    },
+    "StaffRole": {
+      "id": "integer",
+      "code": "string",
+      "name_ru": "string",
+      "is_active": "boolean",
+      "sort_order": "integer"
+    },
+    "Category": {
+      "id": "integer",
+      "code": "string",
+      "name_ru": "string",
+      "kind": "CategoryKind"
+    },
+    "Error": {
+      "detail": "string (ru)",
+      "code": "string?",
+      "errors": "object?"
+    }
+  },
+  "finance": {
+    "revenue": "banquet_total if revenue_mode=banquet_total else avg_check*guests (0 if nulls)",
+    "expenses_total": "sum(expense_lines.amount)",
+    "profit": "revenue - expenses_total",
+    "unexpected_requires_comment": true
+  },
+  "calendar": {
+    "busy_rule": "status == booked",
+    "overlap": "starts_at < other.ends_at AND ends_at > other.starts_at",
+    "default_slot_moscow": { "start": "18:00", "end": "23:00" },
+    "conflict_status": 409,
+    "conflict_code": "overlap"
+  },
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/login/",
+      "auth": false,
+      "request": { "username": "string", "password": "string" },
+      "response": { "token": "string", "user": { "id": "integer", "username": "string" } }
+    },
+    {
+      "method": "POST",
+      "path": "/auth/logout/",
+      "auth": true,
+      "response": { "ok": true }
+    },
+    {
+      "method": "GET",
+      "path": "/auth/me/",
+      "auth": true,
+      "response": { "id": "integer", "username": "string" }
+    },
+    {
+      "method": "GET",
+      "path": "/health/",
+      "auth": false,
+      "response": { "ok": true }
+    },
+    {
+      "method": "GET",
+      "path": "/clients/",
+      "auth": true,
+      "query": ["q", "ordering", "page"],
+      "response": "Paginated<Client>"
+    },
+    {
+      "method": "POST",
+      "path": "/clients/",
+      "auth": true,
+      "request": "ClientWrite",
+      "response": "Client"
+    },
+    {
+      "method": "GET",
+      "path": "/clients/{id}/",
+      "auth": true,
+      "response": "Client"
+    },
+    {
+      "method": "PATCH",
+      "path": "/clients/{id}/",
+      "auth": true,
+      "request": "ClientWritePartial",
+      "response": "Client"
+    },
+    {
+      "method": "DELETE",
+      "path": "/clients/{id}/",
+      "auth": true,
+      "response": "204"
+    },
+    {
+      "method": "GET",
+      "path": "/events/",
+      "auth": true,
+      "query": ["status", "from", "to", "client", "q", "page"],
+      "response": "Paginated<EventList>"
+    },
+    {
+      "method": "POST",
+      "path": "/events/",
+      "auth": true,
+      "request": "EventWrite",
+      "response": "Event",
+      "errors": [{ "status": 409, "code": "overlap" }]
+    },
+    {
+      "method": "GET",
+      "path": "/events/{id}/",
+      "auth": true,
+      "response": "EventDetail"
+    },
+    {
+      "method": "PATCH",
+      "path": "/events/{id}/",
+      "auth": true,
+      "request": "EventWritePartial",
+      "response": "Event",
+      "errors": [{ "status": 409, "code": "overlap" }]
+    },
+    {
+      "method": "DELETE",
+      "path": "/events/{id}/",
+      "auth": true,
+      "response": "204"
+    },
+    {
+      "method": "POST",
+      "path": "/events/{id}/cancel/",
+      "auth": true,
+      "response": "Event"
+    },
+    {
+      "method": "POST",
+      "path": "/events/{id}/confirm/",
+      "auth": true,
+      "response": "Event",
+      "errors": [{ "status": 409, "code": "overlap" }]
+    },
+    {
+      "method": "GET",
+      "path": "/events/{id}/expenses/",
+      "auth": true,
+      "response": "ExpenseLine[]"
+    },
+    {
+      "method": "POST",
+      "path": "/events/{id}/expenses/",
+      "auth": true,
+      "request": {
+        "kind": "ExpenseKind",
+        "amount": "number",
+        "comment": "string?",
+        "staff_role": "integer?"
+      },
+      "response": "ExpenseLine"
+    },
+    {
+      "method": "PATCH",
+      "path": "/expenses/{id}/",
+      "auth": true,
+      "request": "ExpenseLineWritePartial",
+      "response": "ExpenseLine"
+    },
+    {
+      "method": "DELETE",
+      "path": "/expenses/{id}/",
+      "auth": true,
+      "response": "204"
+    },
+    {
+      "method": "GET",
+      "path": "/staff-roles/",
+      "auth": true,
+      "response": "StaffRole[]"
+    },
+    {
+      "method": "GET",
+      "path": "/categories/",
+      "auth": true,
+      "query": ["kind"],
+      "response": "Category[]"
+    },
+    {
+      "method": "GET",
+      "path": "/calendar/",
+      "auth": true,
+      "query": ["from", "to"],
+      "response": {
+        "days": [
+          {
+            "date": "YYYY-MM-DD",
+            "busy": "boolean",
+            "events": "CalendarEventBrief[]"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/stats/summary/",
+      "auth": true,
+      "query": ["from", "to", "include_drafts"],
+      "response": {
+        "period": { "from": "date", "to": "date" },
+        "events_booked": "integer",
+        "events_draft": "integer",
+        "events_cancelled": "integer",
+        "revenue_total": "number",
+        "expenses_total": "number",
+        "profit_total": "number",
+        "expenses_by_kind": "Record<ExpenseKind, number>"
+      }
+    }
+  ],
+  "telegram": {
+    "transport_mvp": "long_polling",
+    "transport_optional": "webhook POST /telegram/webhook/",
+    "default_status_on_success": "booked",
+    "fallback_status": "draft",
+    "update_prefix": ["обновить", "update"],
+    "replies_language": "ru"
+  }
+}
