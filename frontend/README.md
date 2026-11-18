@@ -30,24 +30,24 @@ App: [http://127.0.0.1:5173](http://127.0.0.1:5173)
 ### Env
 
 ```
-VITE_API_BASE_URL=http://127.0.0.1:8000
+VITE_API_BASE_URL=http://127.0.0.1:8001
 ```
 
 Token is stored in `localStorage` (`crmbanket_token`).
 
 ## Run with backend
 
-1. Start Django (from repo `backend/`): migrate, create admin/token as in backend README, then:
+1. Start Django (from repo `backend/`). On this machine the API listens on **8001** (8000 was busy):
 
    ```bash
-   python manage.py runserver 127.0.0.1:8000
+   python manage.py runserver 127.0.0.1:8001
    ```
 
 2. CORS: allow Vite origin `http://127.0.0.1:5173` (and `http://localhost:5173`) via `django-cors-headers` — required for browser calls.
 
 3. Start frontend: `npm run dev`.
 
-4. Log in with the admin username/password from backend bootstrap.
+4. Demo login: **admin** / **admin123**.
 
 If the API is down, the UI shows Russian network/error banners and empty states; typed client matches `docs/architecture.md` + `internal/api-contract.json`.
 

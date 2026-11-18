@@ -3,7 +3,7 @@ import type { ApiErrorBody } from './types'
 const TOKEN_KEY = 'crmbanket_token'
 
 export function getApiBaseUrl(): string {
-  return (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+  return (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8001').replace(/\/$/, '')
 }
 
 export function getToken(): string | null {
@@ -71,7 +71,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     })
   } catch {
     throw new ApiError(0, {
-      detail: 'Сервер недоступен. Проверьте, что Django запущен на порту 8000.',
+      detail: 'Сервер недоступен. Проверьте, что Django запущен на порту 8001.',
       code: 'network',
     })
   }
