@@ -1,0 +1,102 @@
+/**
+ * CRMBanket / Банкет CRM — design tokens
+ * Source: /cursor/stores/self/internal/design-tokens.css
+ */
+
+:root {
+  /* —— Color —— */
+  --color-canvas: #f3f5f2;
+  --color-surface: #ffffff;
+  --color-surface-muted: #e8ece7;
+
+  --color-ink: #14201a;
+  --color-ink-muted: #5c6b63;
+  --color-ink-faint: #8a968f;
+
+  --color-brand: #1b4332;
+  --color-brand-hover: #16382a;
+  --color-brand-soft: #d8e5de;
+
+  --color-brass: #b8956c;
+  --color-brass-soft: #f0e6d8;
+
+  --color-success: #2d6a4f;
+  --color-danger: #9b3d3d;
+  --color-danger-soft: #f5e4e4;
+
+  --color-border: #d5dbd6;
+  --color-border-strong: #b0b8b2;
+  --color-focus: #1b4332;
+
+  /* Calendar busy washes */
+  --color-busy-soft: color-mix(in srgb, var(--color-brand) 10%, transparent);
+  --color-busy: color-mix(in srgb, var(--color-brand) 16%, transparent);
+  --color-busy-full: color-mix(in srgb, var(--color-brand) 22%, transparent);
+
+  /* —— Typography —— */
+  --font-brand: "Unbounded", system-ui, sans-serif;
+  --font-sans: "Onest", system-ui, sans-serif;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-brand: 1.125rem;
+
+  --leading-xs: 1rem;
+  --leading-sm: 1.125rem;
+  --leading-md: 1.375rem;
+  --leading-lg: 1.5rem;
+  --leading-xl: 1.75rem;
+  --leading-2xl: 2.125rem;
+  --leading-brand: 1.5rem;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* —— Spacing (4px grid) —— */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+
+  /* —— Radii —— */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+
+  /* —— Motion —— */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-fast: 150ms;
+  --duration-sheet: 220ms;
+  --duration-stagger: 160ms;
+
+  /* —— Elevation —— */
+  --shadow-sheet: 0 -8px 32px color-mix(in srgb, var(--color-ink) 12%, transparent);
+  --ring-focus: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-focus);
+  --ring-selected: 0 0 0 2px var(--color-brass);
+
+  /* Atmosphere */
+  --canvas-gradient:
+    radial-gradient(ellipse 80% 50% at 10% -10%, color-mix(in srgb, var(--color-brand) 8%, transparent), transparent 55%),
+    radial-gradient(ellipse 60% 40% at 100% 0%, color-mix(in srgb, var(--color-brass) 12%, transparent), transparent 50%),
+    linear-gradient(180deg, #eef1ed 0%, var(--color-canvas) 40%, #eef2ef 100%);
+  --pattern-dots: url("data:image/svg+xml,%3Csvg width='24' height='24' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='1' cy='1' r='1' fill='%231B4332' fill-opacity='0.04'/%3E%3C/svg%3E");
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-sheet: 0ms;
+    --duration-stagger: 0ms;
+  }
+}

@@ -1,0 +1,70 @@
+import { useState, type FormEvent } from 'react'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { ApiError } from '../api'
+import { useAuth } from '../auth/AuthContext'
+
+export function LoginPage() {
+  const { user, loading, login } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const from = (location.state as { from?: string } | null)?.from || '/calendar'
+
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  if (!loading && user) {
+    return <Navigate to={from} replace />
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setSubmitting(true)
+    try {
+      await login(username.trim(), password)
+      navigate(from, { replace: true })
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Не удалось войти')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="login-page">
+      <form className="login-card stack" onSubmit={(e) => void onSubmit(e)}>
+        <div>
+          <span className="brand-wordmark">Банкет CRM</span>
+          <p>Вход администратора зала</p>
+        </div>
+        {error ? <div className="banner banner-error">{error}</div> : null}
+        <div className="field">
+          <label htmlFor="username">Логин</label>
+          <input
+            id="username"
+            autoComplete="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="password">Пароль</label>
+          <input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
+          {submitting ? 'Вход…' : 'Войти'}
+        </button>
+      </form>
+    </div>
+  )
+}
