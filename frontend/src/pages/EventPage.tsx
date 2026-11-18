@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, ApiError, type Client, type Event, type ExpenseLine, type RevenueMode, type StaffRole } from '../api'
+import {
+  api,
+  ApiError,
+  type Client,
+  type Employee,
+  type Event,
+  type EventStaffPayment,
+  type ExpenseLine,
+  type RevenueMode,
+} from '../api'
 import { ExpenseForm } from '../components/ExpenseForm'
+import { MoneyInput } from '../components/MoneyInput'
 import { formatMoney, formatPhone, STATUS_LABEL } from '../utils/format'
 
 function toLocalInput(iso: string): string {
@@ -15,10 +25,15 @@ function fromLocalInput(value: string): string {
 }
 
 function defaultSlotForDate(dateStr: string): { starts: string; ends: string } {
-  // Architecture default: 18:00–23:00 Moscow; browser local used for input UX
   const starts = `${dateStr}T18:00`
   const ends = `${dateStr}T23:00`
   return { starts, ends }
+}
+
+function parseMoney(raw: string): number | null {
+  if (raw.trim() === '') return null
+  const n = Number(raw.replace(',', '.'))
+  return Number.isFinite(n) ? n : null
 }
 
 export function EventPage() {
@@ -30,8 +45,10 @@ export function EventPage() {
 
   const [event, setEvent] = useState<Event | null>(null)
   const [clients, setClients] = useState<Client[]>([])
-  const [staffRoles, setStaffRoles] = useState<StaffRole[]>([])
+  const [employees, setEmployees] = useState<Employee[]>([])
   const [lines, setLines] = useState<ExpenseLine[]>([])
+  const [payouts, setPayouts] = useState<EventStaffPayment[]>([])
+  const [payoutsReady, setPayoutsReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -46,18 +63,24 @@ export function EventPage() {
   const [revenueMode, setRevenueMode] = useState<RevenueMode>('avg_check')
   const [notes, setNotes] = useState('')
 
+  const [fullCost, setFullCost] = useState('')
+  const [depositAmount, setDepositAmount] = useState('')
+  const [depositPaidAt, setDepositPaidAt] = useState('')
+  const [amountPaid, setAmountPaid] = useState('')
+  const [isFullyPaid, setIsFullyPaid] = useState(false)
+
   useEffect(() => {
     let cancelled = false
     async function load() {
       setError(null)
       try {
-        const [clientPage, roles] = await Promise.all([
+        const [clientPage, empList] = await Promise.all([
           api.listClients({ ordering: 'full_name', page: 1 }),
-          api.staffRoles().catch(() => [] as StaffRole[]),
+          api.listEmployees({ is_active: true }).catch(() => [] as Employee[]),
         ])
         if (cancelled) return
         setClients(clientPage.results)
-        setStaffRoles(roles)
+        setEmployees(empList)
 
         if (isNew) {
           const date = search.get('date') || new Date().toISOString().slice(0, 10)
@@ -81,7 +104,28 @@ export function EventPage() {
         setBanquetTotal(ev.banquet_total != null ? String(ev.banquet_total) : '')
         setRevenueMode(ev.revenue_mode)
         setNotes(ev.notes || '')
+
+        const cost = ev.banquet_total ?? (ev.revenue_mode === 'banquet_total' ? ev.revenue : null)
+        setFullCost(cost != null ? String(cost) : '')
+        setDepositAmount(ev.deposit_amount != null ? String(ev.deposit_amount) : '')
+        setDepositPaidAt(ev.deposit_paid_at || '')
+        setAmountPaid(ev.amount_paid != null ? String(ev.amount_paid) : '')
+        setIsFullyPaid(Boolean(ev.is_fully_paid))
+
         setLines(ev.expense_lines ?? (await api.listExpenses(eventId)))
+
+        try {
+          const pay = ev.staff_payments ?? (await api.listStaffPayments(eventId))
+          if (!cancelled) {
+            setPayouts(pay)
+            setPayoutsReady(true)
+          }
+        } catch {
+          if (!cancelled) {
+            setPayouts([])
+            setPayoutsReady(false)
+          }
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof ApiError ? err.message : 'Ошибка загрузки')
       }
@@ -101,11 +145,29 @@ export function EventPage() {
     return 0
   }, [avgCheck, banquetTotal, guests, revenueMode])
 
+  const remaining = useMemo(() => {
+    const total = parseMoney(fullCost) ?? computedPreview
+    const paid = parseMoney(amountPaid) ?? 0
+    return total - paid
+  }, [amountPaid, computedPreview, fullCost])
+
+  function applyPaymentFromEvent(ev: Event) {
+    if (ev.banquet_total != null) {
+      setFullCost(String(ev.banquet_total))
+      setBanquetTotal(String(ev.banquet_total))
+    }
+    setDepositAmount(ev.deposit_amount != null ? String(ev.deposit_amount) : '')
+    setDepositPaidAt(ev.deposit_paid_at || '')
+    setAmountPaid(ev.amount_paid != null ? String(ev.amount_paid) : '')
+    setIsFullyPaid(Boolean(ev.is_fully_paid))
+  }
+
   async function saveEvent(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError(null)
     try {
+      const paymentBanquet = parseMoney(fullCost)
       const body = {
         client: Number(clientId),
         title: title.trim() || null,
@@ -114,9 +176,18 @@ export function EventPage() {
         status,
         guests: guests === '' ? null : Number(guests),
         avg_check: avgCheck === '' ? null : Number(avgCheck.replace(',', '.')),
-        banquet_total: banquetTotal === '' ? null : Number(banquetTotal.replace(',', '.')),
+        banquet_total:
+          paymentBanquet != null
+            ? paymentBanquet
+            : banquetTotal === ''
+              ? null
+              : Number(banquetTotal.replace(',', '.')),
         revenue_mode: revenueMode,
         notes,
+        deposit_amount: parseMoney(depositAmount),
+        deposit_paid_at: depositPaidAt || null,
+        amount_paid: parseMoney(amountPaid),
+        is_fully_paid: isFullyPaid,
       }
 
       if (isNew) {
@@ -127,6 +198,7 @@ export function EventPage() {
       if (!eventId) return
       const updated = await api.updateEvent(eventId, body)
       setEvent(updated)
+      applyPaymentFromEvent(updated)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Не удалось сохранить')
     } finally {
@@ -166,10 +238,27 @@ export function EventPage() {
 
   async function refreshLines() {
     if (!eventId) return
-    const next = await api.listExpenses(eventId)
-    setLines(next)
-    const ev = await api.getEvent(eventId)
-    setEvent(ev)
+    setLines(await api.listExpenses(eventId))
+    setEvent(await api.getEvent(eventId))
+  }
+
+  async function refreshPayouts() {
+    if (!eventId) return
+    try {
+      setPayouts(await api.listStaffPayments(eventId))
+      setPayoutsReady(true)
+    } catch {
+      setPayoutsReady(false)
+    }
+    setEvent(await api.getEvent(eventId))
+  }
+
+  function onFullyPaidToggle(checked: boolean) {
+    setIsFullyPaid(checked)
+    if (checked) {
+      const total = parseMoney(fullCost) ?? computedPreview
+      if (total > 0) setAmountPaid(String(total))
+    }
   }
 
   return (
@@ -285,16 +374,68 @@ export function EventPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="banquet">Сумма банкета</label>
+            <label htmlFor="banquet">Сумма банкета (режим)</label>
             <input
               id="banquet"
               className="tabular"
               value={banquetTotal}
-              onChange={(e) => setBanquetTotal(e.target.value)}
+              onChange={(e) => {
+                setBanquetTotal(e.target.value)
+                if (revenueMode === 'banquet_total') setFullCost(e.target.value)
+              }}
               disabled={revenueMode !== 'banquet_total'}
             />
           </div>
         </div>
+
+        <section className="muted-block stack">
+          <h2 style={{ margin: 0, fontSize: 'var(--text-lg)', fontWeight: 500 }}>Оплата</h2>
+          <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
+            Предоплата и внесённые суммы по этой брони
+          </p>
+          <div className="form-grid two">
+            <div className="field">
+              <label htmlFor="full-cost">Полная стоимость банкета</label>
+              <MoneyInput
+                id="full-cost"
+                value={fullCost}
+                onChange={(v) => {
+                  setFullCost(v)
+                  if (revenueMode === 'banquet_total') setBanquetTotal(v)
+                }}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="deposit">Предоплата</label>
+              <MoneyInput id="deposit" value={depositAmount} onChange={setDepositAmount} />
+            </div>
+            <div className="field">
+              <label htmlFor="deposit-date">Дата предоплаты</label>
+              <input
+                id="deposit-date"
+                type="date"
+                value={depositPaidAt}
+                onChange={(e) => setDepositPaidAt(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="amount-paid">Внесено всего (включая предоплату)</label>
+              <MoneyInput id="amount-paid" value={amountPaid} onChange={setAmountPaid} />
+            </div>
+          </div>
+          <label className="row" style={{ cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={isFullyPaid}
+              onChange={(e) => onFullyPaidToggle(e.target.checked)}
+            />
+            <span>Оплачено полностью</span>
+          </label>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="chip">Остаток {formatMoney(remaining)}</span>
+            {isFullyPaid ? <span className="chip chip-brand">Закрыто</span> : null}
+          </div>
+        </section>
 
         <div className="field">
           <label htmlFor="notes">Заметки</label>
@@ -311,6 +452,7 @@ export function EventPage() {
           {event ? (
             <div className="row">
               <span className="chip">Расходы {formatMoney(event.expenses_total)}</span>
+              <span className="chip">Персонал {formatMoney(event.staff_payments_total)}</span>
               <span className={`chip${event.profit >= 0 ? ' chip-brand' : ' chip-danger'}`}>
                 Прибыль {formatMoney(event.profit)}
               </span>
@@ -338,9 +480,14 @@ export function EventPage() {
       {!isNew && eventId ? (
         <section className="panel">
           <h2 style={{ marginTop: 0, fontSize: 'var(--text-lg)' }}>Расходы</h2>
+          <p style={{ marginTop: 0, color: 'var(--color-ink-muted)', fontSize: 'var(--text-sm)' }}>
+            Аренда зала — помесячно в «Отчётах». Зарплаты — через выплаты сотрудникам ниже.
+          </p>
           <ExpenseForm
             lines={lines}
-            staffRoles={staffRoles}
+            payouts={payouts}
+            employees={employees}
+            payoutsReady={payoutsReady}
             busy={busy}
             onCreate={async (body) => {
               setBusy(true)
@@ -365,6 +512,33 @@ export function EventPage() {
               try {
                 await api.deleteExpense(lineId)
                 await refreshLines()
+              } finally {
+                setBusy(false)
+              }
+            }}
+            onCreatePayout={async (body) => {
+              setBusy(true)
+              try {
+                await api.createStaffPayment(eventId, body)
+                await refreshPayouts()
+              } finally {
+                setBusy(false)
+              }
+            }}
+            onUpdatePayout={async (payoutId, body) => {
+              setBusy(true)
+              try {
+                await api.updateStaffPayment(payoutId, body)
+                await refreshPayouts()
+              } finally {
+                setBusy(false)
+              }
+            }}
+            onDeletePayout={async (payoutId) => {
+              setBusy(true)
+              try {
+                await api.deleteStaffPayment(payoutId)
+                await refreshPayouts()
               } finally {
                 setBusy(false)
               }

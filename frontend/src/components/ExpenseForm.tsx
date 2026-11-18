@@ -1,14 +1,27 @@
 import { useMemo, useState } from 'react'
-import type { ExpenseKind, ExpenseLine, ExpenseLineWrite, StaffRole } from '../api/types'
-import { EXPENSE_KIND_LABEL, FOOD_KINDS, SALARY_KINDS, formatMoney } from '../utils/format'
+import type {
+  Employee,
+  EventStaffPayment,
+  EventStaffPaymentWrite,
+  ExpenseKind,
+  ExpenseLine,
+  ExpenseLineWrite,
+} from '../api/types'
+import { EXPENSE_KIND_LABEL, FOOD_KINDS, formatMoney } from '../utils/format'
 import { MoneyInput } from './MoneyInput'
+import { StaffPayoutForm } from './StaffPayoutForm'
 
 interface ExpenseFormProps {
   lines: ExpenseLine[]
-  staffRoles: StaffRole[]
+  payouts: EventStaffPayment[]
+  employees: Employee[]
+  payoutsReady: boolean
   onCreate: (body: ExpenseLineWrite) => Promise<void>
   onUpdate: (id: number, body: Partial<ExpenseLineWrite>) => Promise<void>
   onDelete: (id: number) => Promise<void>
+  onCreatePayout: (body: EventStaffPaymentWrite) => Promise<void>
+  onUpdatePayout: (id: number, body: Partial<EventStaffPaymentWrite>) => Promise<void>
+  onDeletePayout: (id: number) => Promise<void>
   busy?: boolean
 }
 
@@ -23,10 +36,15 @@ function lineByKind(lines: ExpenseLine[], kind: ExpenseKind): ExpenseLine | unde
 
 export function ExpenseForm({
   lines,
-  staffRoles,
+  payouts,
+  employees,
+  payoutsReady,
   onCreate,
   onUpdate,
   onDelete,
+  onCreatePayout,
+  onUpdatePayout,
+  onDeletePayout,
   busy,
 }: ExpenseFormProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -39,20 +57,24 @@ export function ExpenseForm({
     [lines],
   )
 
-  const total = useMemo(() => lines.reduce((sum, l) => sum + Number(l.amount || 0), 0), [lines])
-
   const foodTotal = useMemo(
     () => lines.filter((l) => FOOD_KINDS.includes(l.kind)).reduce((s, l) => s + Number(l.amount), 0),
     [lines],
   )
-  const salaryTotal = useMemo(
-    () =>
-      lines.filter((l) => SALARY_KINDS.includes(l.kind)).reduce((s, l) => s + Number(l.amount), 0),
+
+  const payoutTotal = useMemo(
+    () => payouts.reduce((s, p) => s + Number(p.amount || 0), 0),
+    [payouts],
+  )
+
+  const lineTotal = useMemo(
+    () => lines.reduce((sum, l) => sum + Number(l.amount || 0), 0),
     [lines],
   )
-  const rentLine = lineByKind(lines, 'rent')
 
-  async function saveKind(kind: ExpenseKind, raw: string, staffRole?: number | null) {
+  const total = lineTotal + payoutTotal
+
+  async function saveKind(kind: ExpenseKind, raw: string) {
     setError(null)
     const amount = parseAmount(raw)
     if (amount == null) {
@@ -63,9 +85,9 @@ export function ExpenseForm({
     try {
       if (existing) {
         if (amount === 0) await onDelete(existing.id)
-        else await onUpdate(existing.id, { amount, staff_role: staffRole ?? existing.staff_role })
+        else await onUpdate(existing.id, { amount })
       } else if (amount > 0) {
-        await onCreate({ kind, amount, staff_role: staffRole ?? null })
+        await onCreate({ kind, amount })
       }
       setDrafts((d) => {
         const next = { ...d }
@@ -112,26 +134,6 @@ export function ExpenseForm({
       {error ? <div className="banner banner-error" style={{ marginBottom: 12 }}>{error}</div> : null}
 
       <section className="muted-block expense-section">
-        <h3>Аренда</h3>
-        <div className="expense-row">
-          <label htmlFor="rent">Аренда зала</label>
-          <MoneyInput
-            id="rent"
-            value={amountValue('rent')}
-            onChange={(v) => setDrafts((d) => ({ ...d, rent: v }))}
-          />
-        </div>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={busy}
-          onClick={() => void saveKind('rent', amountValue('rent'))}
-        >
-          {rentLine ? 'Обновить аренду' : 'Сохранить аренду'}
-        </button>
-      </section>
-
-      <section className="muted-block expense-section">
         <h3>Кухня и бар</h3>
         {FOOD_KINDS.map((kind) => (
           <div className="expense-row" key={kind}>
@@ -159,37 +161,15 @@ export function ExpenseForm({
         </div>
       </section>
 
-      <section className="muted-block expense-section">
-        <h3>Персонал</h3>
-        {SALARY_KINDS.map((kind) => {
-          const roleCode = kind.replace('salary_', '')
-          const role = staffRoles.find((r) => r.code === roleCode)
-          return (
-            <div className="expense-row" key={kind}>
-              <label htmlFor={kind}>{role?.name_ru ? `Зарплата: ${role.name_ru}` : EXPENSE_KIND_LABEL[kind]}</label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <MoneyInput
-                  id={kind}
-                  value={amountValue(kind)}
-                  onChange={(v) => setDrafts((d) => ({ ...d, [kind]: v }))}
-                />
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={() => void saveKind(kind, amountValue(kind), role?.id ?? null)}
-                >
-                  OK
-                </button>
-              </div>
-            </div>
-          )
-        })}
-        <div className="expense-subtotal">
-          <span>Итого персонал</span>
-          <span className="tabular">{formatMoney(salaryTotal)}</span>
-        </div>
-      </section>
+      <StaffPayoutForm
+        payouts={payouts}
+        employees={employees}
+        apiReady={payoutsReady}
+        busy={busy}
+        onCreate={onCreatePayout}
+        onUpdate={onUpdatePayout}
+        onDelete={onDeletePayout}
+      />
 
       <section className="muted-block expense-section unexpected">
         <h3>Непредвиденное</h3>
@@ -228,7 +208,9 @@ export function ExpenseForm({
 
       <div className="sticky-footer">
         <div>
-          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>Итого расходов</div>
+          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
+            Итого расходов (без аренды зала)
+          </div>
           <div className="tabular" style={{ fontSize: 'var(--text-xl)', fontWeight: 600 }}>
             {formatMoney(total)}
           </div>

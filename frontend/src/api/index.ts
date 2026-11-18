@@ -1,14 +1,21 @@
-import { apiRequest } from './client'
+import { apiRequest, optionalApi } from './client'
 import type {
   CalendarResponse,
   Category,
   Client,
   ClientWrite,
+  Employee,
+  EmployeeRole,
+  EmployeeWrite,
   Event,
+  EventStaffPayment,
+  EventStaffPaymentWrite,
   EventWrite,
   ExpenseLine,
   ExpenseLineWrite,
   LoginResponse,
+  MonthlyHallRent,
+  MonthlyHallRentWrite,
   Paginated,
   StaffRole,
   StatsSummary,
@@ -16,7 +23,11 @@ import type {
 } from './types'
 
 export * from './types'
-export { ApiError, getToken, setToken, getApiBaseUrl } from './client'
+export { ApiError, getToken, setToken, getApiBaseUrl, isNotFound, optionalApi } from './client'
+
+function asList<T>(data: Paginated<T> | T[]): T[] {
+  return Array.isArray(data) ? data : data.results ?? []
+}
 
 export const api = {
   health: () => apiRequest<{ ok: boolean }>('/api/health/', { auth: false }),
@@ -100,4 +111,85 @@ export const api = {
     apiRequest<StatsSummary>('/api/stats/summary/', {
       query: { from, to, include_drafts },
     }),
+
+  // ——— Wave 2: employees ———
+
+  listEmployees: async (params?: {
+    role?: EmployeeRole | ''
+    q?: string
+    page?: number
+    is_active?: boolean
+  }) => {
+    const data = await optionalApi(
+      () =>
+        apiRequest<Paginated<Employee> | Employee[]>('/api/employees/', {
+          query: {
+            role: params?.role || undefined,
+            q: params?.q,
+            page: params?.page,
+            is_active: params?.is_active,
+          },
+        }),
+      [] as Employee[],
+    )
+    return asList(data)
+  },
+
+  createEmployee: (body: EmployeeWrite) =>
+    apiRequest<Employee>('/api/employees/', { method: 'POST', body }),
+
+  updateEmployee: (id: number, body: Partial<EmployeeWrite>) =>
+    apiRequest<Employee>(`/api/employees/${id}/`, { method: 'PATCH', body }),
+
+  deleteEmployee: (id: number) =>
+    apiRequest<void>(`/api/employees/${id}/`, { method: 'DELETE' }),
+
+  // ——— Wave 2: event staff payments ———
+
+  listStaffPayments: (eventId: number) =>
+    apiRequest<EventStaffPayment[]>(`/api/events/${eventId}/staff-payments/`),
+
+  createStaffPayment: (eventId: number, body: EventStaffPaymentWrite) =>
+    apiRequest<EventStaffPayment>(`/api/events/${eventId}/staff-payments/`, {
+      method: 'POST',
+      body,
+    }),
+
+  updateStaffPayment: (id: number, body: Partial<EventStaffPaymentWrite>) =>
+    apiRequest<EventStaffPayment>(`/api/staff-payments/${id}/`, {
+      method: 'PATCH',
+      body,
+    }),
+
+  deleteStaffPayment: (id: number) =>
+    apiRequest<void>(`/api/staff-payments/${id}/`, { method: 'DELETE' }),
+
+  // ——— Wave 2: monthly hall rent ———
+
+  listHallRents: async (params?: { year?: number; month?: number }) => {
+    const data = await optionalApi(
+      () =>
+        apiRequest<MonthlyHallRent[] | Paginated<MonthlyHallRent>>('/api/hall-rents/', {
+          query: params,
+        }),
+      [] as MonthlyHallRent[],
+    )
+    return asList(data)
+  },
+
+  getHallRent: async (year: number, month: number) => {
+    const list = await api.listHallRents({ year, month })
+    return list.find((r) => r.year === year && r.month === month) ?? null
+  },
+
+  upsertHallRent: async (body: MonthlyHallRentWrite) => {
+    const existing = await api.getHallRent(body.year, body.month)
+    if (existing) {
+      return apiRequest<MonthlyHallRent>(`/api/hall-rents/${existing.id}/`, {
+        method: 'PATCH',
+        body: { amount: body.amount, comment: body.comment },
+      })
+    }
+    return apiRequest<MonthlyHallRent>('/api/hall-rents/', { method: 'POST', body })
+  },
 }

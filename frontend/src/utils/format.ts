@@ -1,6 +1,6 @@
 import { format, parseISO } from 'date-fns'
 import { ru } from 'date-fns/locale'
-import type { EventStatus, ExpenseKind } from '../api/types'
+import type { EmployeeRole, EventStatus, ExpenseKind } from '../api/types'
 
 const moneyFmt = new Intl.NumberFormat('ru-RU', {
   style: 'currency',
@@ -97,3 +97,11 @@ export const SALARY_KINDS: ExpenseKind[] = [
   'salary_dj',
   'salary_decorator',
 ]
+
+export const EMPLOYEE_ROLE_LABEL: Record<EmployeeRole, string> = {
+  cook: 'Повар',
+  waiter: 'Официант',
+  manager: 'Менеджер',
+}
+
+export const EMPLOYEE_ROLES: EmployeeRole[] = ['cook', 'waiter', 'manager']

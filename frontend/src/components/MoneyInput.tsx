@@ -4,9 +4,17 @@ interface MoneyInputProps {
   onChange: (value: string) => void
   invalid?: boolean
   placeholder?: string
+  disabled?: boolean
 }
 
-export function MoneyInput({ id, value, onChange, invalid, placeholder = '0' }: MoneyInputProps) {
+export function MoneyInput({
+  id,
+  value,
+  onChange,
+  invalid,
+  placeholder = '0',
+  disabled,
+}: MoneyInputProps) {
   return (
     <div className={invalid ? 'field invalid' : 'field'}>
       <div style={{ position: 'relative' }}>
@@ -16,6 +24,7 @@ export function MoneyInput({ id, value, onChange, invalid, placeholder = '0' }: 
           inputMode="decimal"
           value={value}
           placeholder={placeholder}
+          disabled={disabled}
           onChange={(e) => onChange(e.target.value.replace(/[^\d.,]/g, ''))}
           style={{ width: '100%', paddingRight: 28 }}
         />

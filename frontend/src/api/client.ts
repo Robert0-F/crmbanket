@@ -100,3 +100,18 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   return data as T
 }
+
+/** True when the wave-2 endpoint is not mounted yet (or path missing). */
+export function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404
+}
+
+/** Run a request; on 404 return fallback instead of throwing. */
+export async function optionalApi<T>(run: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await run()
+  } catch (err) {
+    if (isNotFound(err)) return fallback
+    throw err
+  }
+}

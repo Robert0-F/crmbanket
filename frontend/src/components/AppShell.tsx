@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 const links = [
   { to: '/calendar', label: 'Календарь' },
   { to: '/clients', label: 'Клиенты' },
+  { to: '/employees', label: 'Сотрудники' },
   { to: '/stats', label: 'Отчёты' },
 ]
 
