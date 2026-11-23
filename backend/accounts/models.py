@@ -23,6 +23,11 @@ class UserProfile(models.Model):
         db_index=True,
     )
     full_name = models.CharField("ФИО", max_length=255, blank=True, default="")
+    is_demo_readonly = models.BooleanField(
+        "Демо только просмотр",
+        default=False,
+        help_text="Публичная витрина: чтение разрешено, запись запрещена.",
+    )
 
     class Meta:
         verbose_name = "Профиль пользователя"

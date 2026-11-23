@@ -16,6 +16,9 @@ env = environ.Env(
     CORS_ALLOW_ALL_ORIGINS=(bool, False),
     CSRF_TRUSTED_ORIGINS=(list, []),
     TELEGRAM_ALLOWED_CHAT_IDS=(list, []),
+    DEMO_SHOWCASE_ENABLED=(bool, True),
+    DEMO_SANDBOX_TTL_HOURS=(int, 48),
+    DEMO_SANDBOX_MAX=(int, 20),
 )
 
 environ.Env.read_env(BASE_DIR / ".env")
@@ -43,10 +46,13 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
-    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # Sandbox DB switch must run before CSRF/session/auth hit the ORM.
+    "crm.middleware.SandboxDatabaseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "crm.middleware.DemoReadonlyMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -125,3 +131,14 @@ TELEGRAM_ALLOWED_CHAT_IDS = [
     str(x).strip() for x in env("TELEGRAM_ALLOWED_CHAT_IDS") if str(x).strip()
 ]
 TELEGRAM_WEBHOOK_URL = env("TELEGRAM_WEBHOOK_URL", default="")
+
+# Public sales demo (showcase + optional sandboxes)
+DEMO_SHOWCASE_ENABLED = env("DEMO_SHOWCASE_ENABLED")
+DEMO_CONTACT_URL = env("DEMO_CONTACT_URL", default="")
+DEMO_CONTACT_LABEL = env(
+    "DEMO_CONTACT_LABEL", default="Запросить свою копию"
+)
+DEMO_SANDBOX_SECRET = env("DEMO_SANDBOX_SECRET", default="")
+DEMO_SANDBOX_TTL_HOURS = env("DEMO_SANDBOX_TTL_HOURS")
+DEMO_SANDBOX_MAX = env("DEMO_SANDBOX_MAX")
+DEMO_SANDBOX_DIR = env("DEMO_SANDBOX_DIR", default="")

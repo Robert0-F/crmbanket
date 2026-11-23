@@ -2,11 +2,13 @@ import { endOfMonth, format, startOfMonth, startOfToday } from 'date-fns'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { useDemo } from '../auth/DemoContext'
 import { ShareLinkDialog } from '../components/ShareLinkDialog'
 
 /** Manager «Ещё»: профиль, share-link, выход — без финансов. */
 export function MorePage() {
   const { user, logout } = useAuth()
+  const { readonly, openCta } = useDemo()
   const [shareOpen, setShareOpen] = useState(false)
   const month = startOfMonth(startOfToday())
 
@@ -26,21 +28,31 @@ export function MorePage() {
 
       <section className="panel stack">
         <h2 style={{ margin: 0, fontSize: 'var(--text-lg)', fontWeight: 500 }}>Быстрые действия</h2>
-        <button type="button" className="btn btn-ghost" onClick={() => setShareOpen(true)}>
-          Ссылка на свободные даты
-        </button>
-        <Link className="btn btn-ghost" to={`/events/new?date=${format(startOfToday(), 'yyyy-MM-dd')}`}>
-          Создать событие
-        </Link>
+        {readonly ? (
+          <button type="button" className="btn btn-primary" onClick={openCta}>
+            Запросить свою копию
+          </button>
+        ) : (
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setShareOpen(true)}>
+              Ссылка на свободные даты
+            </button>
+            <Link className="btn btn-ghost" to={`/events/new?date=${format(startOfToday(), 'yyyy-MM-dd')}`}>
+              Создать событие
+            </Link>
+          </>
+        )}
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
           Месяц ссылки: {format(month, 'LLLL yyyy')} (
           {format(startOfMonth(month), 'd.MM')}–{format(endOfMonth(month), 'd.MM')})
         </p>
       </section>
 
-      <button type="button" className="btn btn-danger" onClick={() => void logout()}>
-        Выйти
-      </button>
+      {!readonly ? (
+        <button type="button" className="btn btn-danger" onClick={() => void logout()}>
+          Выйти
+        </button>
+      ) : null}
 
       <ShareLinkDialog month={month} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>

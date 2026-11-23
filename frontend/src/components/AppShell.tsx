@@ -1,5 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { useDemo } from '../auth/DemoContext'
+import { DemoBanner } from './DemoBanner'
 
 const ownerLinks = [
   { to: '/calendar', label: 'Календарь' },
@@ -19,10 +21,12 @@ const managerLinks = [
 
 export function AppShell() {
   const { user, isOwner, isManager, logout } = useAuth()
+  const { mode, openCta } = useDemo()
   const links = isOwner ? ownerLinks : managerLinks
 
   return (
     <div className={`app-shell${isManager ? ' app-shell-manager' : ' app-shell-owner'}`}>
+      <DemoBanner />
       <header className="app-header">
         <NavLink to="/calendar" className="brand-wordmark">
           Банкет CRM
@@ -40,12 +44,24 @@ export function AppShell() {
         </nav>
         <div className="row header-actions" style={{ gap: 8 }}>
           <span className="chip chip-brand">
-            {isOwner ? 'Владелец' : 'Менеджер'}
+            {mode === 'showcase'
+              ? 'Витрина'
+              : mode === 'sandbox'
+                ? 'Песочница'
+                : isOwner
+                  ? 'Владелец'
+                  : 'Менеджер'}
             {user?.full_name || user?.username ? ` · ${user.full_name || user.username}` : ''}
           </span>
-          <button type="button" className="btn btn-ghost btn-compact" onClick={() => void logout()}>
-            Выйти
-          </button>
+          {mode === 'showcase' ? (
+            <button type="button" className="btn btn-ghost btn-compact" onClick={openCta}>
+              Запросить копию
+            </button>
+          ) : (
+            <button type="button" className="btn btn-ghost btn-compact" onClick={() => void logout()}>
+              Выйти
+            </button>
+          )}
         </div>
       </header>
 

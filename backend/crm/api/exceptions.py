@@ -2,6 +2,9 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
 
+from rest_framework.exceptions import PermissionDenied
+
+from accounts.permissions import DemoReadonlyGuard
 from crm.services.events import EventValidationError
 from crm.services.overlap import OverlapError
 
@@ -35,6 +38,7 @@ def russian_exception_handler(exc, context):
         "Invalid username/password.": "Неверный логин или пароль.",
         "You do not have permission to perform this action.": "Недостаточно прав.",
         "Not found.": "Не найдено.",
+        DemoReadonlyGuard.message: DemoReadonlyGuard.message,
     }
     if isinstance(detail, str) and detail in mapping:
         response.data["detail"] = mapping[detail]
@@ -44,4 +48,14 @@ def russian_exception_handler(exc, context):
             "detail": "Ошибка валидации.",
             "errors": response.data,
         }
+
+    # Tag demo showcase write attempts for the frontend CTA.
+    if (
+        isinstance(exc, PermissionDenied)
+        and getattr(exc, "detail", None) == DemoReadonlyGuard.message
+    ):
+        if isinstance(response.data, dict):
+            response.data["code"] = DemoReadonlyGuard.code
+            response.data["detail"] = DemoReadonlyGuard.message
+
     return response

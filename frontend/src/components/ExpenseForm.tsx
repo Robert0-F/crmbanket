@@ -25,6 +25,8 @@ interface ExpenseFormProps {
   busy?: boolean
   /** Manager: staff payments only — no food/unexpected P&L sections */
   managerMode?: boolean
+  /** Demo showcase: show totals, hide mutating controls */
+  readOnly?: boolean
 }
 
 function parseAmount(raw: string): number | null {
@@ -49,6 +51,7 @@ export function ExpenseForm({
   onDeletePayout,
   busy,
   managerMode = false,
+  readOnly = false,
 }: ExpenseFormProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [unexpectedComment, setUnexpectedComment] = useState('')
@@ -141,6 +144,7 @@ export function ExpenseForm({
           employees={employees}
           apiReady={payoutsReady}
           busy={busy}
+          readOnly={readOnly}
           onCreate={onCreatePayout}
           onUpdate={onUpdatePayout}
           onDelete={onDeletePayout}
@@ -152,6 +156,63 @@ export function ExpenseForm({
             </div>
             <div className="tabular" style={{ fontSize: 'var(--text-xl)', fontWeight: 600 }}>
               {formatMoney(payoutTotal)}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (readOnly) {
+    return (
+      <div>
+        <section className="muted-block expense-section">
+          <h3>Кухня и бар</h3>
+          {FOOD_KINDS.map((kind) => {
+            const line = lineByKind(lines, kind)
+            if (!line) return null
+            return (
+              <div className="expense-row" key={kind}>
+                <span>{EXPENSE_KIND_LABEL[kind]}</span>
+                <span className="tabular">{formatMoney(line.amount)}</span>
+              </div>
+            )
+          })}
+          <div className="expense-subtotal">
+            <span>Итого кухня</span>
+            <span className="tabular">{formatMoney(foodTotal)}</span>
+          </div>
+        </section>
+        <StaffPayoutForm
+          payouts={payouts}
+          employees={employees}
+          apiReady={payoutsReady}
+          busy={busy}
+          readOnly
+          onCreate={onCreatePayout}
+          onUpdate={onUpdatePayout}
+          onDelete={onDeletePayout}
+        />
+        {unexpectedLines.length ? (
+          <section className="muted-block expense-section unexpected">
+            <h3>Непредвиденное</h3>
+            {unexpectedLines.map((line) => (
+              <div key={line.id} className="expense-row">
+                <div>
+                  <div style={{ fontSize: 'var(--text-sm)' }}>{line.comment || '—'}</div>
+                </div>
+                <span className="tabular">{formatMoney(line.amount)}</span>
+              </div>
+            ))}
+          </section>
+        ) : null}
+        <div className="sticky-footer">
+          <div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
+              Итого расходов (без аренды зала)
+            </div>
+            <div className="tabular" style={{ fontSize: 'var(--text-xl)', fontWeight: 600 }}>
+              {formatMoney(total)}
             </div>
           </div>
         </div>

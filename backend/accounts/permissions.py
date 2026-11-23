@@ -1,6 +1,12 @@
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from accounts.roles import get_user_role, is_manager, is_owner, is_owner_or_manager
+from accounts.roles import (
+    get_user_role,
+    is_demo_readonly,
+    is_manager,
+    is_owner,
+    is_owner_or_manager,
+)
 from accounts.models import UserProfile
 
 
@@ -12,6 +18,23 @@ class IsActiveAuthenticated(BasePermission):
     def has_permission(self, request, view):
         user = request.user
         return bool(user and user.is_authenticated and user.is_active)
+
+
+class DemoReadonlyGuard(BasePermission):
+    """
+    Demo showcase users may only use safe HTTP methods.
+    Mutating requests get 403 with code demo_readonly (see exception handler).
+    """
+
+    message = "Демо-витрина только для просмотра."
+    code = "demo_readonly"
+
+    def has_permission(self, request, view):
+        if request.method in SAFE_METHODS:
+            return True
+        if is_demo_readonly(request.user):
+            return False
+        return True
 
 
 class IsOwner(BasePermission):

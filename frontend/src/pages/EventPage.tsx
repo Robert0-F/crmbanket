@@ -13,6 +13,7 @@ import {
   type RevenueMode,
 } from '../api'
 import { useAuth } from '../auth/AuthContext'
+import { useDemo } from '../auth/DemoContext'
 import { ExpenseForm } from '../components/ExpenseForm'
 import { HoldChip } from '../components/HoldChip'
 import { MoneyInput } from '../components/MoneyInput'
@@ -39,6 +40,7 @@ export function EventPage() {
   const [search] = useSearchParams()
   const navigate = useNavigate()
   const { isOwner, isManager } = useAuth()
+  const { readonly, openCta } = useDemo()
 
   const [event, setEvent] = useState<Event | null>(null)
   const [clients, setClients] = useState<Client[]>([])
@@ -325,6 +327,22 @@ export function EventPage() {
   const showOwnerFinance = isOwner
   const showRevenueMode = isOwner || !isManager
 
+  if (readonly && isNew) {
+    return (
+      <div className="stack">
+        <Link to="/calendar" className="chip">
+          ← Календарь
+        </Link>
+        <div className="banner banner-info">
+          В демо-витрине нельзя создавать события.{' '}
+          <button type="button" className="btn btn-primary btn-compact" onClick={openCta}>
+            Запросить свою копию
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="stack">
       <Link to="/calendar" className="chip">
@@ -342,13 +360,22 @@ export function EventPage() {
       {error ? <div className="banner banner-error">{error}</div> : null}
       <WarningBanner warnings={warnings} />
 
+      {readonly ? (
+        <div className="banner banner-info row" style={{ justifyContent: 'space-between' }}>
+          <span>Только просмотр — изменения отключены</span>
+          <button type="button" className="btn btn-primary btn-compact" onClick={openCta}>
+            Запросить свою копию
+          </button>
+        </div>
+      ) : null}
+
       {!isNew && event?.created_by_name ? (
         <p style={{ margin: 0, color: 'var(--color-ink-muted)', fontSize: 'var(--text-sm)' }}>
           Создал: {event.created_by_name}
         </p>
       ) : null}
 
-      {status === 'hold' && !isNew ? (
+      {status === 'hold' && !isNew && !readonly ? (
         <div className="banner banner-warning row" style={{ justifyContent: 'space-between' }}>
           <span>Бронь активна — подтвердите или снимите</span>
           <div className="row">
@@ -362,7 +389,18 @@ export function EventPage() {
         </div>
       ) : null}
 
-      <form className="panel stack" onSubmit={(e) => void saveEvent(e)}>
+      <form
+        className="panel stack"
+        onSubmit={(e) => {
+          if (readonly) {
+            e.preventDefault()
+            openCta()
+            return
+          }
+          void saveEvent(e)
+        }}
+      >
+        <fieldset disabled={readonly} style={{ border: 0, margin: 0, padding: 0 }}>
         <div className="form-grid two">
           <div className="field">
             <label htmlFor="client">Клиент</label>
@@ -580,21 +618,24 @@ export function EventPage() {
           </div>
         ) : null}
 
-        <div className="row">
-          <button type="submit" className="btn btn-primary" disabled={busy || !clientId}>
-            Сохранить
-          </button>
-          {!isNew && (status === 'draft' || status === 'hold') ? (
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void confirm()}>
-              Подтвердить бронь
+        </fieldset>
+        {!readonly ? (
+          <div className="row">
+            <button type="submit" className="btn btn-primary" disabled={busy || !clientId}>
+              Сохранить
             </button>
-          ) : null}
-          {!isNew && status !== 'cancelled' ? (
-            <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void cancel()}>
-              Отменить
-            </button>
-          ) : null}
-        </div>
+            {!isNew && (status === 'draft' || status === 'hold') ? (
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void confirm()}>
+                Подтвердить бронь
+              </button>
+            ) : null}
+            {!isNew && status !== 'cancelled' ? (
+              <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void cancel()}>
+                Отменить
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </form>
 
       {!isNew && eventId ? (
@@ -609,6 +650,7 @@ export function EventPage() {
                 lines={lines}
                 payouts={payouts}
                 employees={employees}
+                readOnly={readonly}
                 payoutsReady={payoutsReady}
                 busy={busy}
                 onCreate={async (body) => {
@@ -680,6 +722,7 @@ export function EventPage() {
                 payoutsReady={payoutsReady}
                 busy={busy}
                 managerMode
+                readOnly={readonly}
                 onCreate={async () => undefined}
                 onUpdate={async () => undefined}
                 onDelete={async () => undefined}

@@ -1,6 +1,8 @@
 import type { ApiErrorBody } from './types'
 
 const TOKEN_KEY = 'crmbanket_token'
+const SANDBOX_KEY = 'crmbanket_sandbox_token'
+const DEMO_MODE_KEY = 'crmbanket_demo_mode'
 
 export function getApiBaseUrl(): string {
   // Empty / unset → same-origin relative `/api` (Docker/nginx). Never default to 127.0.0.1
@@ -19,6 +21,28 @@ export function getToken(): string | null {
 export function setToken(token: string | null): void {
   if (token) localStorage.setItem(TOKEN_KEY, token)
   else localStorage.removeItem(TOKEN_KEY)
+}
+
+export function getSandboxToken(): string | null {
+  return sessionStorage.getItem(SANDBOX_KEY)
+}
+
+export function setSandboxToken(token: string | null): void {
+  if (token) sessionStorage.setItem(SANDBOX_KEY, token)
+  else sessionStorage.removeItem(SANDBOX_KEY)
+}
+
+export type StoredDemoMode = 'showcase' | 'sandbox' | null
+
+export function getStoredDemoMode(): StoredDemoMode {
+  const v = sessionStorage.getItem(DEMO_MODE_KEY)
+  if (v === 'showcase' || v === 'sandbox') return v
+  return null
+}
+
+export function setStoredDemoMode(mode: StoredDemoMode): void {
+  if (mode) sessionStorage.setItem(DEMO_MODE_KEY, mode)
+  else sessionStorage.removeItem(DEMO_MODE_KEY)
 }
 
 export class ApiError extends Error {
@@ -74,6 +98,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (auth) {
     const token = getToken()
     if (token) headers.set('Authorization', `Token ${token}`)
+  }
+
+  const sandbox = getSandboxToken()
+  if (sandbox && !headers.has('X-Sandbox-Token')) {
+    headers.set('X-Sandbox-Token', sandbox)
   }
 
   let response: Response

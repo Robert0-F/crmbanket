@@ -52,6 +52,12 @@ def is_owner_or_manager(user) -> bool:
     return is_owner(user) or is_manager(user)
 
 
+def is_demo_readonly(user) -> bool:
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    return bool(ensure_profile(user).is_demo_readonly)
+
+
 def user_public_dict(user) -> dict:
     profile = ensure_profile(user)
     return {
@@ -60,4 +66,5 @@ def user_public_dict(user) -> dict:
         "full_name": profile.full_name or user.get_full_name() or user.username,
         "role": profile.role,
         "is_active": user.is_active,
+        "is_demo_readonly": bool(profile.is_demo_readonly),
     }

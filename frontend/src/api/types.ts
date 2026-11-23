@@ -55,12 +55,45 @@ export interface UserBrief {
   role: UserRole
   full_name?: string | null
   is_active?: boolean
+  is_demo_readonly?: boolean
 }
 
 export interface LoginResponse {
   token: string
   user: UserBrief
   role?: UserRole
+}
+
+export interface DemoSessionResponse {
+  token: string
+  role: UserRole
+  user: UserBrief
+  readonly: boolean
+  banner: string
+  cta_label: string
+  cta_url: string
+  mode: 'showcase' | 'sandbox'
+}
+
+export interface DemoSandboxInfo {
+  token: string
+  auth_token: string
+  expires_at: string
+  label: string
+  mode: 'sandbox'
+  readonly: boolean
+  banner: string
+}
+
+export interface DemoSandboxMintResponse {
+  token: string
+  auth_token: string
+  expires_at: string
+  url_path: string
+  url: string
+  label: string
+  ttl_hours: number
+  banner: string
 }
 
 export interface Client {

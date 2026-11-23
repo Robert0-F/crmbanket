@@ -65,6 +65,10 @@ export function LoginPage() {
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? 'Вход…' : 'Войти'}
         </button>
+        <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
+          Или откройте{' '}
+          <a href="/demo">публичную демо-витрину</a> без пароля.
+        </p>
       </form>
     </div>
   )

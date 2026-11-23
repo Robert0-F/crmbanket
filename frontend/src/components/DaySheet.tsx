@@ -2,6 +2,7 @@ import { format } from 'date-fns'
 import { ru } from 'date-fns/locale'
 import { Link } from 'react-router-dom'
 import type { CalendarDay } from '../api/types'
+import { useDemo } from '../auth/DemoContext'
 import { formatTimeRu, statusChipClass, STATUS_LABEL } from '../utils/format'
 import { EmptyState } from './EmptyState'
 import { HoldChip } from './HoldChip'
@@ -15,12 +16,23 @@ interface DaySheetProps {
 }
 
 export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
+  const { readonly, openCta } = useDemo()
   const events = day?.events ?? []
   const active = events.filter((e) => e.status !== 'cancelled')
   const guests =
     day?.guests_total ?? active.reduce((sum, e) => sum + (Number(e.guests) || 0), 0)
   const title = format(date, 'dd.MM.yyyy, EEEE', { locale: ru })
   const warnings = day?.warnings ?? []
+
+  const addAction = readonly ? (
+    <button type="button" className="btn btn-primary" onClick={openCta}>
+      Запросить свою копию
+    </button>
+  ) : (
+    <Link className="btn btn-primary" to={`/events/new?date=${format(date, 'yyyy-MM-dd')}`}>
+      Добавить событие
+    </Link>
+  )
 
   const content = (
     <>
@@ -52,15 +64,7 @@ export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
       <WarningBanner warnings={warnings} />
 
       {events.length === 0 ? (
-        <EmptyState
-          action={
-            <Link className="btn btn-primary" to={`/events/new?date=${format(date, 'yyyy-MM-dd')}`}>
-              Добавить событие
-            </Link>
-          }
-        >
-          Нет событий
-        </EmptyState>
+        <EmptyState action={addAction}>Нет событий</EmptyState>
       ) : (
         <div>
           {events.map((ev) => (
@@ -86,9 +90,15 @@ export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
             </Link>
           ))}
           <div style={{ marginTop: 16 }}>
-            <Link className="btn btn-primary" to={`/events/new?date=${format(date, 'yyyy-MM-dd')}`}>
-              + Добавить событие
-            </Link>
+            {readonly ? (
+              <button type="button" className="btn btn-primary" onClick={openCta}>
+                Запросить свою копию
+              </button>
+            ) : (
+              <Link className="btn btn-primary" to={`/events/new?date=${format(date, 'yyyy-MM-dd')}`}>
+                + Добавить событие
+              </Link>
+            )}
           </div>
         </div>
       )}

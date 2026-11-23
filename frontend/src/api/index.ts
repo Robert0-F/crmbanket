@@ -17,6 +17,9 @@ import type {
   ExpenseLineWrite,
   HallSettings,
   HallSettingsWrite,
+  DemoSandboxInfo,
+  DemoSandboxMintResponse,
+  DemoSessionResponse,
   LoginResponse,
   ManagerCreate,
   ManagerResetPassword,
@@ -35,7 +38,18 @@ import type {
 } from './types'
 
 export * from './types'
-export { ApiError, getToken, setToken, getApiBaseUrl, isNotFound, optionalApi } from './client'
+export {
+  ApiError,
+  getToken,
+  setToken,
+  getSandboxToken,
+  setSandboxToken,
+  getStoredDemoMode,
+  setStoredDemoMode,
+  getApiBaseUrl,
+  isNotFound,
+  optionalApi,
+} from './client'
 
 function asList<T>(data: Paginated<T> | T[]): T[] {
   return Array.isArray(data) ? data : data.results ?? []
@@ -54,6 +68,19 @@ export const api = {
   logout: () => apiRequest<{ ok: boolean }>('/api/auth/logout/', { method: 'POST' }),
 
   me: () => apiRequest<UserBrief>('/api/auth/me/'),
+
+  demoSession: () =>
+    apiRequest<DemoSessionResponse>('/api/demo/session/', { auth: false }),
+
+  demoSandboxInfo: (token: string) =>
+    apiRequest<DemoSandboxInfo>(`/api/demo/sandbox/${token}/`, { auth: false }),
+
+  mintSandbox: (body?: { label?: string; ttl_hours?: number }, secret?: string) =>
+    apiRequest<DemoSandboxMintResponse>('/api/demo/sandbox/', {
+      method: 'POST',
+      body: body ?? {},
+      headers: secret ? { 'X-Demo-Sandbox-Secret': secret } : undefined,
+    }),
 
   listClients: (params?: { q?: string; ordering?: string; page?: number }) =>
     apiRequest<Paginated<Client>>('/api/clients/', { query: params }),

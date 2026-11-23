@@ -8,6 +8,7 @@ interface StaffPayoutFormProps {
   employees: Employee[]
   apiReady: boolean
   busy?: boolean
+  readOnly?: boolean
   onCreate: (body: EventStaffPaymentWrite) => Promise<void>
   onUpdate: (id: number, body: Partial<EventStaffPaymentWrite>) => Promise<void>
   onDelete: (id: number) => Promise<void>
@@ -23,6 +24,7 @@ export function StaffPayoutForm({
   employees,
   apiReady,
   busy,
+  readOnly = false,
   onCreate,
   onUpdate,
   onDelete,
@@ -90,6 +92,38 @@ export function StaffPayoutForm({
           Выплаты сотрудникам за событие появятся после подключения API{' '}
           <code>/api/events/…/staff-payments/</code>.
         </p>
+      </section>
+    )
+  }
+
+  if (readOnly) {
+    return (
+      <section className="muted-block expense-section">
+        <h3>Персонал</h3>
+        {payouts.map((p) => {
+          const label =
+            p.employee_detail?.name ||
+            employees.find((e) => e.id === p.employee)?.name ||
+            `Сотрудник #${p.employee}`
+          const role = p.employee_detail?.role || employees.find((e) => e.id === p.employee)?.role
+          return (
+            <div key={p.id} className="expense-row">
+              <div>
+                <div style={{ fontWeight: 500 }}>{label}</div>
+                {role ? (
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-ink-muted)' }}>
+                    {EMPLOYEE_ROLE_LABEL[role]}
+                  </div>
+                ) : null}
+              </div>
+              <span className="tabular">{formatMoney(p.amount)}</span>
+            </div>
+          )
+        })}
+        <div className="expense-subtotal">
+          <span>Итого персонал</span>
+          <span className="tabular">{formatMoney(total)}</span>
+        </div>
       </section>
     )
   }

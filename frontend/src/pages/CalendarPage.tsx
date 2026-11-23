@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, type CalendarDay, type StatsSummary } from '../api'
 import { useAuth } from '../auth/AuthContext'
+import { useDemo } from '../auth/DemoContext'
 import { DaySheet } from '../components/DaySheet'
 import { MetricBlock } from '../components/MetricBlock'
 import { MonthCalendar, getDayData } from '../components/MonthCalendar'
@@ -16,6 +17,7 @@ import { formatMoney } from '../utils/format'
 
 export function CalendarPage() {
   const { isOwner } = useAuth()
+  const { readonly, openCta } = useDemo()
   const [month, setMonth] = useState(() => startOfMonth(startOfToday()))
   const [days, setDays] = useState<CalendarDay[]>([])
   const [stats, setStats] = useState<StatsSummary | null>(null)
@@ -80,7 +82,7 @@ export function CalendarPage() {
     return stats.revenue_total / stats.events_booked
   }, [stats])
 
-  const shareButton = (
+  const shareButton = readonly ? null : (
     <button type="button" className="btn btn-ghost btn-compact" onClick={() => setShareOpen(true)}>
       Ссылка на свободные
     </button>
@@ -108,10 +110,19 @@ export function CalendarPage() {
         </div>
       ) : (
         <div className="manager-calendar-cta row">
-          <Link className="btn btn-primary" to={`/events/new?date=${format(selected ?? startOfToday(), 'yyyy-MM-dd')}`}>
-            Создать
-          </Link>
-          {shareButton}
+          {readonly ? (
+            <button type="button" className="btn btn-primary" onClick={openCta}>
+              Запросить свою копию
+            </button>
+          ) : (
+            <Link
+              className="btn btn-primary"
+              to={`/events/new?date=${format(selected ?? startOfToday(), 'yyyy-MM-dd')}`}
+            >
+              Создать
+            </Link>
+          )}
+          {!readonly ? shareButton : null}
         </div>
       )}
 

@@ -23,10 +23,13 @@ docker compose up --build
 Then open:
 
 - **This PC:** [http://127.0.0.1:18081](http://127.0.0.1:18081) or [http://localhost:18081](http://localhost:18081)
+- **Public sales demo (no password):** [http://127.0.0.1:18081/demo](http://127.0.0.1:18081/demo) — busy Nov/Dec 2026 calendar, read-only
 - **Health:** `curl http://127.0.0.1:18081/api/health/`
-- **Demo login:** `admin` / `admin123` (seeded on first start; idempotent)
+- **Owner login (ops only):** `admin` / `admin123` — do **not** share in sales blasts
 
-SQLite lives in the named volume `crm_sqlite` (`DJANGO_DB_PATH=/data/db.sqlite3`). Migrate + `seed_demo` run in the backend entrypoint.
+SQLite lives in the named volume `crm_sqlite` (`DJANGO_DB_PATH=/data/db.sqlite3`). Migrate + `seed_demo_showcase` run in the backend entrypoint.
+
+Share with prospects: `http://<host>:18081/demo`. Optional writable sandbox: set `DEMO_SANDBOX_SECRET` in `.env`, then `POST /api/demo/sandbox/` (see runbook).
 
 The browser calls **relative `/api`** (same host:port as the page). Do **not** bake `127.0.0.1` into `VITE_API_BASE_URL` for the Docker image — that breaks phones (they would call themselves).
 
@@ -84,11 +87,11 @@ python -m venv .venv
 pip install -r requirements.txt
 copy .env.example .env
 python manage.py migrate
-python manage.py seed_demo
+python manage.py seed_demo_showcase
 python manage.py runserver 127.0.0.1:18082
 ```
 
-Default admin after seed: `admin` / `admin123` (token printed by `seed_demo`).
+Default admin after seed: `admin` / `admin123`. Public showcase: open the SPA `/demo` (or `GET /api/demo/session/`). Reseed: `python manage.py seed_demo_showcase --clear`.
 
 Details: [`backend/README.md`](backend/README.md).
 

@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, type Client } from '../api'
+import { useDemo } from '../auth/DemoContext'
 import { EmptyState } from '../components/EmptyState'
 import { formatPhone } from '../utils/format'
 
 export function ClientsPage() {
+  const { readonly, openCta } = useDemo()
   const [clients, setClients] = useState<Client[]>([])
   const [q, setQ] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -58,9 +60,15 @@ export function ClientsPage() {
         <h1 className="page-title" style={{ margin: 0 }}>
           Клиенты
         </h1>
-        <button type="button" className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? 'Скрыть' : '+ Клиент'}
-        </button>
+        {readonly ? (
+          <button type="button" className="btn btn-primary" onClick={openCta}>
+            Запросить свою копию
+          </button>
+        ) : (
+          <button type="button" className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
+            {showForm ? 'Скрыть' : '+ Клиент'}
+          </button>
+        )}
       </div>
 
       <form

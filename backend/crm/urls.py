@@ -1,6 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from crm.api.demo import DemoSandboxInfoView, DemoSandboxMintView, DemoSessionView
 from crm.api.views import (
     AvailabilityShareViewSet,
     CalendarView,
@@ -38,6 +39,13 @@ router.register(
 
 urlpatterns = [
     path("health/", health, name="health"),
+    path("demo/session/", DemoSessionView.as_view(), name="demo-session"),
+    path("demo/sandbox/", DemoSandboxMintView.as_view(), name="demo-sandbox-mint"),
+    path(
+        "demo/sandbox/<str:token>/",
+        DemoSandboxInfoView.as_view(),
+        name="demo-sandbox-info",
+    ),
     path("calendar/", CalendarView.as_view(), name="calendar"),
     path("stats/summary/", StatsSummaryView.as_view(), name="stats-summary"),
     path("reports/staff-days/", StaffDaysReportView.as_view(), name="staff-days-report"),

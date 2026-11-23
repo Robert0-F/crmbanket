@@ -436,3 +436,31 @@ class AvailabilityShare(models.Model):
         from django.contrib.auth.hashers import check_password
 
         return check_password(raw or "", self.password_hash)
+
+
+class SandboxSession(models.Model):
+    """Ephemeral writable clone of the showcase SQLite DB (sales sandbox)."""
+
+    token = models.CharField("Токен", max_length=64, unique=True, db_index=True)
+    db_path = models.CharField("Путь к SQLite", max_length=512)
+    auth_token = models.CharField(
+        "Токен входа в песочницу", max_length=64, blank=True, default=""
+    )
+    expires_at = models.DateTimeField("Истекает")
+    created_at = models.DateTimeField("Создан", auto_now_add=True)
+    wiped_at = models.DateTimeField("Удалён", blank=True, null=True)
+    label = models.CharField("Метка", max_length=128, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Песочница"
+        verbose_name_plural = "Песочницы"
+
+    def __str__(self) -> str:
+        return f"{self.token} (до {self.expires_at})"
+
+    @property
+    def is_active(self) -> bool:
+        if self.wiped_at is not None:
+            return False
+        return timezone.now() < self.expires_at

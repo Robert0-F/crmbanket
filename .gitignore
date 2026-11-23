@@ -11,5 +11,7 @@ backend/.env
 *.local
 *.sqlite3
 backend/db.sqlite3
+backend/sandboxes/
+**/sandboxes/
 .DS_Store
 *.log

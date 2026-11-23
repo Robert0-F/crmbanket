@@ -4,6 +4,7 @@ import { OwnerRoute, ProtectedRoute } from './components/ProtectedRoute'
 import { CalendarPage } from './pages/CalendarPage'
 import { ClientDetailPage } from './pages/ClientDetailPage'
 import { ClientsPage } from './pages/ClientsPage'
+import { DemoBootPage, SandboxBootPage } from './pages/DemoBootPage'
 import { EmployeesPage } from './pages/EmployeesPage'
 import { EventPage } from './pages/EventPage'
 import { EventsPage } from './pages/EventsPage'
@@ -18,6 +19,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/demo" element={<DemoBootPage />} />
+      <Route path="/sandbox/:token" element={<SandboxBootPage />} />
       <Route path="/public/free-dates/:token" element={<PublicAvailabilityPage />} />
       <Route path="/public/availability/:token" element={<PublicAvailabilityPage />} />
 

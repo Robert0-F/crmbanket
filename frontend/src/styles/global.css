@@ -375,6 +375,71 @@ a:hover {
   border: 1px solid color-mix(in srgb, var(--color-danger) 22%, transparent);
 }
 
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.demo-banner-showcase {
+  background: color-mix(in srgb, var(--color-brass, #b08d57) 18%, var(--color-surface));
+  color: var(--color-ink);
+}
+
+.demo-banner-sandbox {
+  background: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface));
+  color: var(--color-ink);
+}
+
+.demo-banner-cta {
+  flex-shrink: 0;
+}
+
+.demo-cta-fallback {
+  margin: 0;
+  flex: 1;
+  min-width: 200px;
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: color-mix(in srgb, var(--color-ink) 45%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+.modal-card {
+  width: min(440px, 100%);
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-lg, 0 12px 40px color-mix(in srgb, var(--color-ink) 18%, transparent));
+}
+
+.modal-card h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-lg);
+}
+
+.modal-card p {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
 .warning-list {
   margin: 0;
   padding-left: 1.1rem;
