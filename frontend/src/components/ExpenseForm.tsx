@@ -23,6 +23,8 @@ interface ExpenseFormProps {
   onUpdatePayout: (id: number, body: Partial<EventStaffPaymentWrite>) => Promise<void>
   onDeletePayout: (id: number) => Promise<void>
   busy?: boolean
+  /** Manager: staff payments only — no food/unexpected P&L sections */
+  managerMode?: boolean
 }
 
 function parseAmount(raw: string): number | null {
@@ -46,6 +48,7 @@ export function ExpenseForm({
   onUpdatePayout,
   onDeletePayout,
   busy,
+  managerMode = false,
 }: ExpenseFormProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [unexpectedComment, setUnexpectedComment] = useState('')
@@ -127,6 +130,33 @@ export function ExpenseForm({
     if (drafts[kind] !== undefined) return drafts[kind]
     const line = lineByKind(lines, kind)
     return line ? String(line.amount) : ''
+  }
+
+  if (managerMode) {
+    return (
+      <div>
+        {error ? <div className="banner banner-error" style={{ marginBottom: 12 }}>{error}</div> : null}
+        <StaffPayoutForm
+          payouts={payouts}
+          employees={employees}
+          apiReady={payoutsReady}
+          busy={busy}
+          onCreate={onCreatePayout}
+          onUpdate={onUpdatePayout}
+          onDelete={onDeletePayout}
+        />
+        <div className="sticky-footer">
+          <div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
+              Итого выплат персоналу
+            </div>
+            <div className="tabular" style={{ fontSize: 'var(--text-xl)', fontWeight: 600 }}>
+              {formatMoney(payoutTotal)}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (

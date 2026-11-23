@@ -1,5 +1,7 @@
 import { apiRequest, optionalApi } from './client'
 import type {
+  AvailabilityShare,
+  AvailabilityShareWrite,
   CalendarResponse,
   Category,
   Client,
@@ -13,10 +15,18 @@ import type {
   EventWrite,
   ExpenseLine,
   ExpenseLineWrite,
+  HallSettings,
+  HallSettingsWrite,
   LoginResponse,
+  ManagerCreate,
+  ManagerResetPassword,
+  ManagerUpdate,
+  ManagerUser,
   MonthlyHallRent,
   MonthlyHallRentWrite,
   Paginated,
+  PublicAvailability,
+  StaffDaysRow,
   StaffRole,
   StatsSummary,
   UserBrief,
@@ -192,4 +202,75 @@ export const api = {
     }
     return apiRequest<MonthlyHallRent>('/api/hall-rents/', { method: 'POST', body })
   },
+
+  // ——— Wave 3: managers ———
+
+  listManagers: async () => {
+    const data = await apiRequest<Paginated<ManagerUser> | ManagerUser[]>('/api/users/managers/')
+    return asList(data)
+  },
+
+  createManager: (body: ManagerCreate) =>
+    apiRequest<ManagerUser>('/api/users/managers/', { method: 'POST', body }),
+
+  updateManager: (id: number, body: ManagerUpdate) =>
+    apiRequest<ManagerUser>(`/api/users/managers/${id}/`, { method: 'PATCH', body }),
+
+  resetManagerPassword: (id: number, body: ManagerResetPassword) =>
+    apiRequest<{ ok: boolean }>(`/api/users/managers/${id}/reset-password/`, {
+      method: 'POST',
+      body,
+    }),
+
+  // ——— Wave 3: staff days report ———
+
+  staffDays: async (params: { from: string; to: string; role?: EmployeeRole | '' }) => {
+    return optionalApi(
+      () =>
+        apiRequest<StaffDaysRow[]>('/api/reports/staff-days/', {
+          query: {
+            from: params.from,
+            to: params.to,
+            role: params.role || undefined,
+          },
+        }),
+      [] as StaffDaysRow[],
+    )
+  },
+
+  // ——— Wave 3: hall settings ———
+
+  getHallSettings: () =>
+    optionalApi(
+      () => apiRequest<HallSettings>('/api/hall-settings/'),
+      null as HallSettings | null,
+    ),
+
+  updateHallSettings: (body: HallSettingsWrite) =>
+    apiRequest<HallSettings>('/api/hall-settings/', { method: 'PATCH', body }),
+
+  // ——— Wave 3: availability shares ———
+
+  listAvailabilityShares: async () => {
+    const data = await optionalApi(
+      () =>
+        apiRequest<Paginated<AvailabilityShare> | AvailabilityShare[]>(
+          '/api/availability-shares/',
+        ),
+      [] as AvailabilityShare[],
+    )
+    return asList(data)
+  },
+
+  createAvailabilityShare: (body: AvailabilityShareWrite) =>
+    apiRequest<AvailabilityShare>('/api/availability-shares/', { method: 'POST', body }),
+
+  revokeAvailabilityShare: (id: number) =>
+    apiRequest<void>(`/api/availability-shares/${id}/`, { method: 'DELETE' }),
+
+  publicAvailability: (token: string, password?: string) =>
+    apiRequest<PublicAvailability>(`/api/public/availability/${token}/`, {
+      auth: false,
+      query: { password: password || undefined },
+    }),
 }

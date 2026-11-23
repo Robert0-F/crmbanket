@@ -2,12 +2,13 @@ import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError } from '../api'
 import { useAuth } from '../auth/AuthContext'
+import { homePathForRole } from '../auth/homePath'
 
 export function LoginPage() {
   const { user, loading, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = (location.state as { from?: string } | null)?.from || '/calendar'
+  const requested = (location.state as { from?: string } | null)?.from
 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -15,7 +16,7 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false)
 
   if (!loading && user) {
-    return <Navigate to={from} replace />
+    return <Navigate to={requested || homePathForRole(user.role)} replace />
   }
 
   async function onSubmit(e: FormEvent) {
@@ -23,8 +24,8 @@ export function LoginPage() {
     setError(null)
     setSubmitting(true)
     try {
-      await login(username.trim(), password)
-      navigate(from, { replace: true })
+      const next = await login(username.trim(), password)
+      navigate(requested || homePathForRole(next.role), { replace: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Не удалось войти')
     } finally {
@@ -37,7 +38,7 @@ export function LoginPage() {
       <form className="login-card stack" onSubmit={(e) => void onSubmit(e)}>
         <div>
           <span className="brand-wordmark">Банкет CRM</span>
-          <p>Вход администратора зала</p>
+          <p>Вход владельца или менеджера зала</p>
         </div>
         {error ? <div className="banner banner-error">{error}</div> : null}
         <div className="field">

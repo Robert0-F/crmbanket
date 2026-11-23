@@ -25,6 +25,7 @@ export class ApiError extends Error {
   status: number
   code?: string
   errors?: Record<string, string[]>
+  warnings?: ApiErrorBody['warnings']
 
   constructor(status: number, body: ApiErrorBody | string) {
     const detail = typeof body === 'string' ? body : body.detail || 'Ошибка запроса'
@@ -34,6 +35,7 @@ export class ApiError extends Error {
     if (typeof body !== 'string') {
       this.code = body.code
       this.errors = body.errors
+      this.warnings = body.warnings
     }
   }
 }

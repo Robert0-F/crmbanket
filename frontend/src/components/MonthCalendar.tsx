@@ -12,6 +12,7 @@ import {
   startOfWeek,
 } from 'date-fns'
 import { ru } from 'date-fns/locale'
+import type { ReactNode } from 'react'
 import type { CalendarDay } from '../api/types'
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
@@ -23,6 +24,8 @@ interface MonthCalendarProps {
   onMonthChange: (date: Date) => void
   onSelectDay: (date: Date) => void
   monthKey: string
+  dense?: boolean
+  headerExtra?: ReactNode
 }
 
 export function MonthCalendar({
@@ -32,6 +35,8 @@ export function MonthCalendar({
   onMonthChange,
   onSelectDay,
   monthKey,
+  dense = true,
+  headerExtra,
 }: MonthCalendarProps) {
   const byDate = new Map(days.map((d) => [d.date, d]))
   const start = startOfWeek(startOfMonth(month), { weekStartsOn: 1 })
@@ -39,11 +44,11 @@ export function MonthCalendar({
   const cells = eachDayOfInterval({ start, end })
 
   return (
-    <section className="panel" aria-label="Календарь">
+    <section className={`panel calendar-panel${dense ? ' calendar-dense' : ''}`} aria-label="Календарь">
       <div className="calendar-header">
         <button
           type="button"
-          className="btn btn-ghost"
+          className="btn btn-ghost btn-compact"
           aria-label="Предыдущий месяц"
           onClick={() => onMonthChange(addMonths(month, -1))}
         >
@@ -52,13 +57,15 @@ export function MonthCalendar({
         <h2>{format(month, 'LLLL yyyy', { locale: ru })}</h2>
         <button
           type="button"
-          className="btn btn-ghost"
+          className="btn btn-ghost btn-compact"
           aria-label="Следующий месяц"
           onClick={() => onMonthChange(addMonths(month, 1))}
         >
           →
         </button>
       </div>
+
+      {headerExtra ? <div className="calendar-toolbar">{headerExtra}</div> : null}
 
       <div className="calendar-weekdays">
         {WEEKDAYS.map((d) => (
@@ -71,12 +78,24 @@ export function MonthCalendar({
           const key = format(day, 'yyyy-MM-dd')
           const data = byDate.get(key)
           const events = data?.events ?? []
-          const booked = events.filter((e) => e.status === 'booked')
+          const active = events.filter((e) => e.status === 'booked' || e.status === 'hold')
           const cancelledOnly =
             events.length > 0 && events.every((e) => e.status === 'cancelled')
-          const busyCount = booked.length
+          const busyCount = active.length
+          const hasHold = active.some((e) => e.status === 'hold')
+          const conflict = Boolean(
+            data?.has_conflict ||
+              data?.has_density_warning ||
+              (data?.warnings && data.warnings.length > 0),
+          )
           const busyClass =
-            busyCount >= 2 ? 'busy-full' : busyCount === 1 ? 'busy' : data?.busy ? 'busy-soft' : ''
+            busyCount >= 2
+              ? 'busy-full'
+              : busyCount === 1
+                ? 'busy'
+                : data?.busy
+                  ? 'busy-soft'
+                  : ''
 
           const classes = [
             'day-cell',
@@ -85,6 +104,8 @@ export function MonthCalendar({
             selected && isSameDay(day, selected) ? 'selected' : '',
             busyClass,
             cancelledOnly ? 'has-cancelled-only' : '',
+            conflict ? 'has-conflict' : '',
+            hasHold ? 'has-hold' : '',
           ]
             .filter(Boolean)
             .join(' ')
@@ -98,11 +119,13 @@ export function MonthCalendar({
               onClick={() => onSelectDay(day)}
               aria-pressed={!!(selected && isSameDay(day, selected))}
               aria-label={`${format(day, 'd MMMM', { locale: ru })}${
-                busyCount ? `, ${busyCount} бронь` : cancelledOnly ? ', отменённые' : ''
-              }`}
+                busyCount ? `, ${busyCount} занято` : cancelledOnly ? ', отменённые' : ''
+              }${conflict ? ', предупреждение' : ''}`}
             >
               <span className="num">{format(day, 'd')}</span>
-              {(busyCount > 0 || cancelledOnly) && <span className="dot" aria-hidden />}
+              {(busyCount > 0 || cancelledOnly) && (
+                <span className={`dot${conflict ? ' dot-conflict' : hasHold ? ' dot-hold' : ''}`} aria-hidden />
+              )}
             </button>
           )
         })}
