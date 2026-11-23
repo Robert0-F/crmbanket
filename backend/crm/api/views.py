@@ -32,7 +32,11 @@ from crm.models import (
 )
 from crm.services.events import EventValidationError, cancel_event, confirm_event
 from crm.services.overlap import OverlapError
-from crm.services.staff_days import staff_days_worked
+from crm.services.staff_days import (
+    staff_days_employee,
+    staff_days_overview,
+    staff_days_worked,
+)
 
 from .serializers import (
     AvailabilityShareSerializer,
@@ -208,7 +212,9 @@ class EventViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
-        qs = Event.objects.select_related("client").prefetch_related(
+        qs = Event.objects.select_related(
+            "client", "created_by", "created_by__profile"
+        ).prefetch_related(
             "categories",
             Prefetch(
                 "expense_lines",
@@ -251,6 +257,9 @@ class EventViewSet(viewsets.ModelViewSet):
         ctx = super().get_serializer_context()
         ctx["request"] = self.request
         return ctx
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -661,29 +670,36 @@ class ManagerUserViewSet(viewsets.ViewSet):
         return Response({"ok": True})
 
 
+def _parse_staff_days_range(request):
+    raw_from = request.query_params.get("from")
+    raw_to = request.query_params.get("to")
+    if not raw_from or not raw_to:
+        return None, None, Response(
+            {"detail": "Укажите параметры from и to."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    date_from = parse_date(raw_from)
+    date_to = parse_date(raw_to)
+    if date_from is None or date_to is None:
+        return None, None, Response(
+            {"detail": "Некорректный формат from/to (ожидается YYYY-MM-DD)."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if date_to < date_from:
+        return None, None, Response(
+            {"detail": "Параметр to не может быть раньше from."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return date_from, date_to, None
+
+
 class StaffDaysReportView(APIView):
     permission_classes = [IsOwner]
 
     def get(self, request):
-        raw_from = request.query_params.get("from")
-        raw_to = request.query_params.get("to")
-        if not raw_from or not raw_to:
-            return Response(
-                {"detail": "Укажите параметры from и to."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        date_from = parse_date(raw_from)
-        date_to = parse_date(raw_to)
-        if date_from is None or date_to is None:
-            return Response(
-                {"detail": "Некорректный формат from/to (ожидается YYYY-MM-DD)."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if date_to < date_from:
-            return Response(
-                {"detail": "Параметр to не может быть раньше from."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        date_from, date_to, err = _parse_staff_days_range(request)
+        if err is not None:
+            return err
         role = request.query_params.get("role") or None
         active_raw = request.query_params.get("is_active")
         is_active = None
@@ -696,6 +712,51 @@ class StaffDaysReportView(APIView):
             is_active=is_active,
         )
         return Response(rows)
+
+
+class StaffDaysOverviewView(APIView):
+    """Owner-only calendar: staff count per day + who/how much."""
+
+    permission_classes = [IsOwner]
+
+    def get(self, request):
+        date_from, date_to, err = _parse_staff_days_range(request)
+        if err is not None:
+            return err
+        role = request.query_params.get("role") or None
+        active_raw = request.query_params.get("is_active")
+        is_active = None
+        if active_raw is not None and active_raw != "":
+            is_active = str(active_raw).lower() in ("1", "true", "yes")
+        rows = staff_days_overview(
+            date_from=date_from,
+            date_to=date_to,
+            role=role,
+            is_active=is_active,
+        )
+        return Response(rows)
+
+
+class StaffDaysEmployeeView(APIView):
+    """Owner-only employee detail: work days + earnings for period."""
+
+    permission_classes = [IsOwner]
+
+    def get(self, request, employee_id: int):
+        date_from, date_to, err = _parse_staff_days_range(request)
+        if err is not None:
+            return err
+        row = staff_days_employee(
+            employee_id=employee_id,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        if row is None:
+            return Response(
+                {"detail": "Сотрудник не найден."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(row)
 
 
 class HallSettingsView(APIView):

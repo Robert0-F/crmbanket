@@ -353,9 +353,9 @@ export function StatsPage() {
       <section className="panel stack">
         <h2 style={{ margin: 0, fontSize: 'var(--text-lg)' }}>События за период</h2>
         <div className="row">
-          <span className="chip chip-brand">Бронь: {stats?.events_booked ?? '—'}</span>
+          <span className="chip chip-brand">Подтверждено: {stats?.events_booked ?? '—'}</span>
           <span className="chip">Черновики: {stats?.events_draft ?? '—'}</span>
-          <span className="chip chip-cancelled">Отмены: {stats?.events_cancelled ?? '—'}</span>
+          <span className="chip chip-cancelled">Отменено: {stats?.events_cancelled ?? '—'}</span>
         </div>
       </section>
 

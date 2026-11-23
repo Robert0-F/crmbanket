@@ -342,15 +342,21 @@ export function EventPage() {
       {error ? <div className="banner banner-error">{error}</div> : null}
       <WarningBanner warnings={warnings} />
 
+      {!isNew && event?.created_by_name ? (
+        <p style={{ margin: 0, color: 'var(--color-ink-muted)', fontSize: 'var(--text-sm)' }}>
+          Создал: {event.created_by_name}
+        </p>
+      ) : null}
+
       {status === 'hold' && !isNew ? (
         <div className="banner banner-warning row" style={{ justifyContent: 'space-between' }}>
-          <span>Холд активен — переведите в бронь или снимите</span>
+          <span>Бронь активна — подтвердите или снимите</span>
           <div className="row">
             <button type="button" className="btn btn-primary btn-compact" disabled={busy} onClick={() => void setBookedFromHold()}>
-              В бронь
+              Подтвердить
             </button>
             <button type="button" className="btn btn-ghost btn-compact" disabled={busy} onClick={() => void releaseHold()}>
-              Снять холд
+              Снять бронь
             </button>
           </div>
         </div>
@@ -423,7 +429,7 @@ export function EventPage() {
           </div>
           {status === 'hold' ? (
             <div className="field">
-              <label htmlFor="hold-until">Холд до</label>
+              <label htmlFor="hold-until">Бронь до</label>
               <input
                 id="hold-until"
                 type="datetime-local"

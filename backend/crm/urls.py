@@ -14,6 +14,8 @@ from crm.api.views import (
     ManagerUserViewSet,
     MonthlyHallRentViewSet,
     PublicAvailabilityView,
+    StaffDaysEmployeeView,
+    StaffDaysOverviewView,
     StaffDaysReportView,
     StaffRoleViewSet,
     StatsSummaryView,
@@ -39,6 +41,16 @@ urlpatterns = [
     path("calendar/", CalendarView.as_view(), name="calendar"),
     path("stats/summary/", StatsSummaryView.as_view(), name="stats-summary"),
     path("reports/staff-days/", StaffDaysReportView.as_view(), name="staff-days-report"),
+    path(
+        "reports/staff-days/overview/",
+        StaffDaysOverviewView.as_view(),
+        name="staff-days-overview",
+    ),
+    path(
+        "reports/staff-days/employee/<int:employee_id>/",
+        StaffDaysEmployeeView.as_view(),
+        name="staff-days-employee",
+    ),
     path("hall-settings/", HallSettingsView.as_view(), name="hall-settings"),
     path(
         "public/availability/<str:token>/",

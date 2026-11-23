@@ -10,7 +10,7 @@ export function HoldChip({ holdUntil, compact }: HoldChipProps) {
   const urgent = isHoldUrgent(holdUntil)
   return (
     <span className={`chip chip-hold${urgent ? ' chip-hold-urgent' : ''}`}>
-      {compact ? 'Холд' : remaining ? `Холд · ${remaining}` : 'Холд'}
+      {compact ? 'Бронь' : remaining ? `Бронь · ${remaining}` : 'Бронь'}
     </span>
   )
 }

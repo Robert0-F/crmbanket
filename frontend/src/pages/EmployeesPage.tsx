@@ -258,7 +258,7 @@ export function EmployeesPage() {
                   {EMPLOYEE_ROLE_LABEL[emp.role]}
                   {' · '}
                   {formatPhone(emp.phone)}
-                  {emp.birth_date ? ` · ${formatDateRu(emp.birth_date, 'd MMMM')}` : ''}
+                  {emp.birth_date ? ` · ${formatDateRu(emp.birth_date)}` : ''}
                 </div>
               </div>
               <div className="row" style={{ gap: 8 }}>

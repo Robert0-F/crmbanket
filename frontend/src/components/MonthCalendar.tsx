@@ -118,7 +118,7 @@ export function MonthCalendar({
               style={{ animationDelay: `${Math.min(index, 20) * 12}ms` }}
               onClick={() => onSelectDay(day)}
               aria-pressed={!!(selected && isSameDay(day, selected))}
-              aria-label={`${format(day, 'd MMMM', { locale: ru })}${
+              aria-label={`${format(day, 'dd.MM.yyyy', { locale: ru })}${
                 busyCount ? `, ${busyCount} занято` : cancelledOnly ? ', отменённые' : ''
               }${conflict ? ', предупреждение' : ''}`}
             >

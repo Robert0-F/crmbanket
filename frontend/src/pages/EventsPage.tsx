@@ -8,10 +8,10 @@ import { formatDateTimeRange, statusChipClass, STATUS_LABEL } from '../utils/for
 
 const FILTERS: { value: EventStatus | ''; label: string }[] = [
   { value: '', label: 'Все' },
-  { value: 'hold', label: 'Холд' },
-  { value: 'booked', label: 'Бронь' },
+  { value: 'hold', label: 'Бронь' },
+  { value: 'booked', label: 'Подтверждено' },
   { value: 'draft', label: 'Черновик' },
-  { value: 'cancelled', label: 'Отмены' },
+  { value: 'cancelled', label: 'Отменено' },
 ]
 
 export function EventsPage() {

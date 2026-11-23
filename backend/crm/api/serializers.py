@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from accounts.models import UserProfile
-from accounts.roles import get_user_role, is_owner
+from accounts.roles import get_user_role, is_owner, user_public_dict
 from crm.models import (
     AvailabilityShare,
     Category,
@@ -325,6 +325,8 @@ class EventSerializer(serializers.ModelSerializer):
     )
     logs = EventLogSerializer(many=True, read_only=True)
     warnings = serializers.SerializerMethodField()
+    created_by = serializers.PrimaryKeyRelatedField(read_only=True)
+    created_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Event
@@ -338,6 +340,8 @@ class EventSerializer(serializers.ModelSerializer):
             "status",
             "hold_expires_at",
             "hold_released_reason",
+            "created_by",
+            "created_by_name",
             "guests",
             "avg_check",
             "banquet_total",
@@ -367,6 +371,8 @@ class EventSerializer(serializers.ModelSerializer):
             "staff_payments_total",
             "profit",
             "hold_released_reason",
+            "created_by",
+            "created_by_name",
             "created_at",
             "updated_at",
             "client_detail",
@@ -374,6 +380,11 @@ class EventSerializer(serializers.ModelSerializer):
             "logs",
             "warnings",
         )
+
+    def get_created_by_name(self, obj) -> str | None:
+        if not obj.created_by_id:
+            return None
+        return user_public_dict(obj.created_by)["full_name"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

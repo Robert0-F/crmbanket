@@ -96,15 +96,14 @@ export function CalendarPage() {
           <MetricBlock label="Выручка" value={formatMoney(stats?.revenue_total)} />
           <MetricBlock label="Расходы" value={formatMoney(stats?.expenses_total)} />
           <MetricBlock
-            label="Прибыль"
-            value={formatMoney(stats?.profit_total)}
-            tone={(stats?.profit_total ?? 0) >= 0 ? 'positive' : 'negative'}
+            label="Средний чек"
+            value={formatMoney(avgCheck)}
+            delta="за открытый месяц"
           />
-          <MetricBlock label="Средний чек" value={formatMoney(avgCheck)} delta="на бронь" />
           <MetricBlock
             label="Загрузка"
             value={occupancy == null ? '—' : `${occupancy}%`}
-            delta={stats ? `${stats.events_booked} броней` : undefined}
+            delta={stats ? `${stats.events_booked} подтв.` : undefined}
           />
         </div>
       ) : (

@@ -19,7 +19,7 @@ export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
   const active = events.filter((e) => e.status !== 'cancelled')
   const guests =
     day?.guests_total ?? active.reduce((sum, e) => sum + (Number(e.guests) || 0), 0)
-  const title = format(date, 'd MMMM, EEEE', { locale: ru })
+  const title = format(date, 'dd.MM.yyyy, EEEE', { locale: ru })
   const warnings = day?.warnings ?? []
 
   const content = (

@@ -174,6 +174,8 @@ export interface Event {
   status: EventStatus
   hold_expires_at?: string | null
   hold_released_reason?: string | null
+  created_by?: number | null
+  created_by_name?: string | null
   guests: number | null
   avg_check: number | null
   banquet_total: number | null
@@ -335,6 +337,45 @@ export interface StaffDaysRow {
   role: EmployeeRole
   days_count: number
   dates: string[]
+  earnings_total?: number | string
+}
+
+export interface StaffDayStaffEntry {
+  employee_id: number
+  name: string
+  role: EmployeeRole
+  role_display?: string
+  amount: number | string
+}
+
+export interface StaffDaysOverviewDay {
+  date: string
+  staff_count: number
+  earnings_total: number | string
+  staff: StaffDayStaffEntry[]
+}
+
+export interface StaffDaysEmployeeEvent {
+  event_id: number
+  title: string
+  amount: number | string
+}
+
+export interface StaffDaysEmployeeDate {
+  date: string
+  amount: number | string
+  events: StaffDaysEmployeeEvent[]
+}
+
+export interface StaffDaysEmployeeDetail {
+  employee_id: number
+  name: string
+  role: EmployeeRole
+  role_display?: string
+  is_active: boolean
+  days_count: number
+  earnings_total: number | string
+  dates: StaffDaysEmployeeDate[]
 }
 
 export interface HallSettings {

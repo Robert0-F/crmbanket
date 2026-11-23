@@ -96,9 +96,9 @@ class Client(models.Model):
 class Event(models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Черновик"
-        HOLD = "hold", "Холд"
-        BOOKED = "booked", "Забронирован"
-        CANCELLED = "cancelled", "Отменён"
+        HOLD = "hold", "Бронь"
+        BOOKED = "booked", "Подтверждено"
+        CANCELLED = "cancelled", "Отменено"
 
     class RevenueMode(models.TextChoices):
         BANQUET_TOTAL = "banquet_total", "Фикс. сумма банкета"
@@ -118,13 +118,21 @@ class Event(models.Model):
         "Статус", max_length=16, choices=Status.choices, default=Status.DRAFT
     )
     hold_expires_at = models.DateTimeField(
-        "Холд до",
+        "Бронь до",
         blank=True,
         null=True,
-        help_text="Дедлайн hold (alias plan: hold_until).",
+        help_text="Дедлайн hold/брони (alias plan: hold_until).",
     )
     hold_released_reason = models.CharField(
-        "Причина снятия холда", max_length=255, blank=True, default=""
+        "Причина снятия брони", max_length=255, blank=True, default=""
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_events",
+        verbose_name="Создал",
     )
     guests = models.PositiveIntegerField("Гости", blank=True, null=True)
     avg_check = models.DecimalField(

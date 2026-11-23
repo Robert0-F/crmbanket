@@ -67,6 +67,7 @@ class EventAdmin(admin.ModelAdmin):
         "ends_at",
         "status",
         "hold_expires_at",
+        "created_by",
         "guests",
         "deposit_amount",
         "amount_paid",

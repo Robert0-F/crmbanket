@@ -37,7 +37,8 @@ export function formatPhone(phone: string | null | undefined): string {
   return phone
 }
 
-export function formatDateRu(iso: string, pattern = 'd MMMM yyyy'): string {
+/** UI dates: ДД.ММ.ГГГГ (API stays ISO). */
+export function formatDateRu(iso: string, pattern = 'dd.MM.yyyy'): string {
   return format(parseISO(iso), pattern, { locale: ru })
 }
 
@@ -50,15 +51,15 @@ export function formatDateTimeRange(startsAt: string, endsAt: string): string {
   const end = parseISO(endsAt)
   const sameDay = format(start, 'yyyy-MM-dd') === format(end, 'yyyy-MM-dd')
   if (sameDay) {
-    return `${format(start, 'd MMMM yyyy', { locale: ru })}, ${format(start, 'HH:mm')}–${format(end, 'HH:mm')}`
+    return `${format(start, 'dd.MM.yyyy', { locale: ru })}, ${format(start, 'HH:mm')}–${format(end, 'HH:mm')}`
   }
-  return `${format(start, 'd MMM HH:mm', { locale: ru })} – ${format(end, 'd MMM HH:mm', { locale: ru })}`
+  return `${format(start, 'dd.MM.yyyy HH:mm', { locale: ru })} – ${format(end, 'dd.MM.yyyy HH:mm', { locale: ru })}`
 }
 
 export const STATUS_LABEL: Record<EventStatus, string> = {
   draft: 'Черновик',
-  hold: 'Холд',
-  booked: 'Бронь',
+  hold: 'Бронь',
+  booked: 'Подтверждено',
   cancelled: 'Отменено',
 }
 

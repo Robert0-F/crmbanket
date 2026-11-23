@@ -26,6 +26,8 @@ import type {
   MonthlyHallRentWrite,
   Paginated,
   PublicAvailability,
+  StaffDaysEmployeeDetail,
+  StaffDaysOverviewDay,
   StaffDaysRow,
   StaffRole,
   StatsSummary,
@@ -222,7 +224,7 @@ export const api = {
       body,
     }),
 
-  // ——— Wave 3: staff days report ———
+  // ——— Wave 3 / UX polish: staff days report ———
 
   staffDays: async (params: { from: string; to: string; role?: EmployeeRole | '' }) => {
     return optionalApi(
@@ -235,6 +237,26 @@ export const api = {
           },
         }),
       [] as StaffDaysRow[],
+    )
+  },
+
+  staffDaysOverview: async (params: { from: string; to: string; role?: EmployeeRole | '' }) => {
+    return apiRequest<StaffDaysOverviewDay[]>('/api/reports/staff-days/overview/', {
+      query: {
+        from: params.from,
+        to: params.to,
+        role: params.role || undefined,
+      },
+    })
+  },
+
+  staffDaysEmployee: async (
+    employeeId: number,
+    params: { from: string; to: string },
+  ) => {
+    return apiRequest<StaffDaysEmployeeDetail>(
+      `/api/reports/staff-days/employee/${employeeId}/`,
+      { query: { from: params.from, to: params.to } },
     )
   },
 

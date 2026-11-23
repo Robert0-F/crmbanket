@@ -167,7 +167,7 @@ export function ManagersPage() {
     } catch (err) {
       if (isNotFound(err)) {
         setSettingsReady(false)
-        setInfo('Настройки hold/плотности появятся после /api/hall-settings/.')
+        setInfo('Настройки брони/плотности появятся после /api/hall-settings/.')
       } else {
         setError(err instanceof ApiError ? err.message : 'Не удалось сохранить настройки')
       }
@@ -313,7 +313,7 @@ export function ManagersPage() {
       ) : null}
 
       <section className="panel stack">
-        <h2 style={{ margin: 0, fontSize: 'var(--text-lg)' }}>Холд и плотность</h2>
+        <h2 style={{ margin: 0, fontSize: 'var(--text-lg)' }}>Бронь и плотность</h2>
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
           TTL холда по умолчанию и пороги soft-warning на день
         </p>
@@ -325,7 +325,7 @@ export function ManagersPage() {
         <form className="stack" onSubmit={(e) => void saveSettings(e)}>
           <div className="form-grid two">
             <div className="field">
-              <label htmlFor="hold-hours">Холд, часов</label>
+              <label htmlFor="hold-hours">Бронь, часов</label>
               <input
                 id="hold-hours"
                 className="tabular"
@@ -336,7 +336,7 @@ export function ManagersPage() {
               />
             </div>
             <div className="field">
-              <label htmlFor="hold-expire">Просроченный холд →</label>
+              <label htmlFor="hold-expire">Просроченная бронь →</label>
               <select
                 id="hold-expire"
                 value={settingsForm.hold_expire_to}

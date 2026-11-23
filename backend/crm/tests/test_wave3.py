@@ -220,11 +220,79 @@ class Wave3StaffDaysHoldShareTests(APITestCase):
         self.assertEqual(by_name["Анна"]["days_count"], 2)
         self.assertEqual(len(by_name["Анна"]["dates"]), 2)
         self.assertEqual(by_name["Пётр"]["days_count"], 1)
+        self.assertEqual(Decimal(by_name["Анна"]["earnings_total"]), Decimal("2000"))
+        self.assertEqual(Decimal(by_name["Пётр"]["earnings_total"]), Decimal("2000"))
         # cancelled event payment ignored for cook's second day
         self.assertNotIn(
             timezone.localtime(self.e_cancelled.starts_at).date().isoformat(),
             by_name["Пётр"]["dates"],
         )
+
+    def test_staff_days_overview_and_employee(self):
+        d0 = timezone.localtime(self.e1.starts_at).date()
+        d1 = timezone.localtime(self.e2.starts_at).date()
+        r = self.client.get(
+            f"/api/reports/staff-days/overview/?from={d0.isoformat()}&to={d1.isoformat()}"
+        )
+        self.assertEqual(r.status_code, 200)
+        by_date = {row["date"]: row for row in r.data}
+        day1 = timezone.localtime(self.e1.starts_at).date().isoformat()
+        day2 = timezone.localtime(self.e2.starts_at).date().isoformat()
+        self.assertEqual(by_date[day1]["staff_count"], 2)
+        names = {s["name"] for s in by_date[day1]["staff"]}
+        self.assertEqual(names, {"Анна", "Пётр"})
+        self.assertEqual(by_date[day2]["staff_count"], 1)
+        self.assertEqual(by_date[day2]["staff"][0]["name"], "Анна")
+
+        r2 = self.client.get(
+            f"/api/reports/staff-days/employee/{self.waiter.pk}/"
+            f"?from={d0.isoformat()}&to={d1.isoformat()}"
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.data["days_count"], 2)
+        self.assertEqual(Decimal(r2.data["earnings_total"]), Decimal("2000"))
+        self.assertEqual(len(r2.data["dates"]), 2)
+
+    def test_staff_days_owner_only(self):
+        User = get_user_model()
+        mgr = User.objects.create_user("mgr2", password="pass1234")
+        UserProfile.objects.create(
+            user=mgr, role=UserProfile.Role.MANAGER, full_name="Менеджер"
+        )
+        tok = Token.objects.create(user=mgr)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {tok.key}")
+        day = timezone.localdate()
+        for path in (
+            f"/api/reports/staff-days/?from={day}&to={day}",
+            f"/api/reports/staff-days/overview/?from={day}&to={day}",
+            f"/api/reports/staff-days/employee/{self.waiter.pk}/?from={day}&to={day}",
+        ):
+            r = self.client.get(path)
+            self.assertEqual(r.status_code, 403, path)
+
+    def test_event_created_by_and_status_labels(self):
+        UserProfile.objects.filter(user=self.owner).update(full_name="Владелец зала")
+        start = timezone.now() + timedelta(days=50)
+        r = self.client.post(
+            "/api/events/",
+            {
+                "client": self.person.pk,
+                "title": "Новое",
+                "starts_at": start.isoformat(),
+                "ends_at": (start + timedelta(hours=3)).isoformat(),
+                "status": "hold",
+                "guests": 8,
+                "avg_check": "1000",
+            },
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["created_by"], self.owner.pk)
+        self.assertEqual(r.data["created_by_name"], "Владелец зала")
+        self.assertEqual(Event.Status.HOLD.label, "Бронь")
+        self.assertEqual(Event.Status.BOOKED.label, "Подтверждено")
+        self.assertEqual(Event.Status.CANCELLED.label, "Отменено")
+        self.assertEqual(Event.Status.DRAFT.label, "Черновик")
 
     def test_hold_create_and_expire(self):
         start = timezone.now() + timedelta(days=30)
