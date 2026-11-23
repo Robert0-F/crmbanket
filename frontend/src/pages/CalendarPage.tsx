@@ -5,19 +5,24 @@ import {
   startOfToday,
 } from 'date-fns'
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, ApiError, type CalendarDay, type StatsSummary } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import { DaySheet } from '../components/DaySheet'
 import { MetricBlock } from '../components/MetricBlock'
 import { MonthCalendar, getDayData } from '../components/MonthCalendar'
+import { ShareLinkDialog } from '../components/ShareLinkDialog'
 import { formatMoney } from '../utils/format'
 
 export function CalendarPage() {
+  const { isOwner } = useAuth()
   const [month, setMonth] = useState(() => startOfMonth(startOfToday()))
   const [days, setDays] = useState<CalendarDay[]>([])
   const [stats, setStats] = useState<StatsSummary | null>(null)
   const [selected, setSelected] = useState<Date | null>(startOfToday())
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [shareOpen, setShareOpen] = useState(false)
 
   const from = format(startOfMonth(month), 'yyyy-MM-dd')
   const to = format(endOfMonth(month), 'yyyy-MM-dd')
@@ -29,13 +34,20 @@ export function CalendarPage() {
       setLoading(true)
       setError(null)
       try {
-        const [cal, summary] = await Promise.all([
-          api.calendar(from, to),
-          api.statsSummary(from, to),
-        ])
+        const cal = await api.calendar(from, to)
         if (cancelled) return
         setDays(cal.days)
-        setStats(summary)
+
+        if (isOwner) {
+          try {
+            const summary = await api.statsSummary(from, to)
+            if (!cancelled) setStats(summary)
+          } catch {
+            if (!cancelled) setStats(null)
+          }
+        } else {
+          setStats(null)
+        }
       } catch (err) {
         if (cancelled) return
         setDays([])
@@ -49,7 +61,7 @@ export function CalendarPage() {
     return () => {
       cancelled = true
     }
-  }, [from, to])
+  }, [from, to, isOwner])
 
   const selectedDay = useMemo(
     () => (selected ? getDayData(days, selected) : undefined),
@@ -68,26 +80,41 @@ export function CalendarPage() {
     return stats.revenue_total / stats.events_booked
   }, [stats])
 
+  const shareButton = (
+    <button type="button" className="btn btn-ghost btn-compact" onClick={() => setShareOpen(true)}>
+      Ссылка на свободные
+    </button>
+  )
+
   return (
-    <div className="stack">
+    <div className={`stack calendar-page${isOwner ? '' : ' calendar-page-manager'}`}>
       {error ? <div className="banner banner-error">{error}</div> : null}
       {loading ? <div className="banner banner-info">Обновляем месяц…</div> : null}
 
-      <div className="metric-strip" key={monthKey + '-metrics'}>
-        <MetricBlock label="Выручка" value={formatMoney(stats?.revenue_total)} />
-        <MetricBlock label="Расходы" value={formatMoney(stats?.expenses_total)} />
-        <MetricBlock
-          label="Прибыль"
-          value={formatMoney(stats?.profit_total)}
-          tone={(stats?.profit_total ?? 0) >= 0 ? 'positive' : 'negative'}
-        />
-        <MetricBlock label="Средний чек" value={formatMoney(avgCheck)} delta="на бронь" />
-        <MetricBlock
-          label="Загрузка"
-          value={occupancy == null ? '—' : `${occupancy}%`}
-          delta={stats ? `${stats.events_booked} броней` : undefined}
-        />
-      </div>
+      {isOwner ? (
+        <div className="metric-strip metric-strip-air" key={monthKey + '-metrics'}>
+          <MetricBlock label="Выручка" value={formatMoney(stats?.revenue_total)} />
+          <MetricBlock label="Расходы" value={formatMoney(stats?.expenses_total)} />
+          <MetricBlock
+            label="Прибыль"
+            value={formatMoney(stats?.profit_total)}
+            tone={(stats?.profit_total ?? 0) >= 0 ? 'positive' : 'negative'}
+          />
+          <MetricBlock label="Средний чек" value={formatMoney(avgCheck)} delta="на бронь" />
+          <MetricBlock
+            label="Загрузка"
+            value={occupancy == null ? '—' : `${occupancy}%`}
+            delta={stats ? `${stats.events_booked} броней` : undefined}
+          />
+        </div>
+      ) : (
+        <div className="manager-calendar-cta row">
+          <Link className="btn btn-primary" to={`/events/new?date=${format(selected ?? startOfToday(), 'yyyy-MM-dd')}`}>
+            Создать
+          </Link>
+          {shareButton}
+        </div>
+      )}
 
       <div className="workspace-split">
         <MonthCalendar
@@ -100,6 +127,7 @@ export function CalendarPage() {
           }}
           onSelectDay={setSelected}
           monthKey={monthKey}
+          headerExtra={isOwner ? shareButton : null}
         />
 
         {selected ? (
@@ -123,6 +151,8 @@ export function CalendarPage() {
           </aside>
         )}
       </div>
+
+      <ShareLinkDialog month={month} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   )
 }

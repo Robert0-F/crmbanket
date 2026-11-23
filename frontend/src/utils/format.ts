@@ -57,8 +57,16 @@ export function formatDateTimeRange(startsAt: string, endsAt: string): string {
 
 export const STATUS_LABEL: Record<EventStatus, string> = {
   draft: 'Черновик',
+  hold: 'Холд',
   booked: 'Бронь',
   cancelled: 'Отменено',
+}
+
+export function statusChipClass(status: EventStatus): string {
+  if (status === 'booked') return 'chip chip-brand'
+  if (status === 'hold') return 'chip chip-hold'
+  if (status === 'cancelled') return 'chip chip-cancelled'
+  return 'chip'
 }
 
 export const EXPENSE_KIND_LABEL: Record<ExpenseKind, string> = {

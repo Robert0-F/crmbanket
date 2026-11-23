@@ -3,26 +3,22 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   api,
   ApiError,
+  type ApiWarning,
   type Client,
   type Employee,
   type Event,
   type EventStaffPayment,
+  type EventStatus,
   type ExpenseLine,
   type RevenueMode,
 } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import { ExpenseForm } from '../components/ExpenseForm'
+import { HoldChip } from '../components/HoldChip'
 import { MoneyInput } from '../components/MoneyInput'
+import { WarningBanner } from '../components/WarningBanner'
+import { defaultHoldUntil, fromLocalInput, toLocalInput } from '../utils/hold'
 import { formatMoney, formatPhone, STATUS_LABEL } from '../utils/format'
-
-function toLocalInput(iso: string): string {
-  const d = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-function fromLocalInput(value: string): string {
-  return new Date(value).toISOString()
-}
 
 function defaultSlotForDate(dateStr: string): { starts: string; ends: string } {
   const starts = `${dateStr}T18:00`
@@ -42,6 +38,7 @@ export function EventPage() {
   const eventId = isNew ? null : Number(id)
   const [search] = useSearchParams()
   const navigate = useNavigate()
+  const { isOwner, isManager } = useAuth()
 
   const [event, setEvent] = useState<Event | null>(null)
   const [clients, setClients] = useState<Client[]>([])
@@ -50,13 +47,16 @@ export function EventPage() {
   const [payouts, setPayouts] = useState<EventStaffPayment[]>([])
   const [payoutsReady, setPayoutsReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [warnings, setWarnings] = useState<ApiWarning[]>([])
   const [busy, setBusy] = useState(false)
+  const [defaultHoldHours, setDefaultHoldHours] = useState(48)
 
   const [clientId, setClientId] = useState('')
   const [title, setTitle] = useState('')
   const [startsAt, setStartsAt] = useState('')
   const [endsAt, setEndsAt] = useState('')
-  const [status, setStatus] = useState<'draft' | 'booked' | 'cancelled'>('draft')
+  const [status, setStatus] = useState<EventStatus>('draft')
+  const [holdUntil, setHoldUntil] = useState('')
   const [guests, setGuests] = useState('')
   const [avgCheck, setAvgCheck] = useState('')
   const [banquetTotal, setBanquetTotal] = useState('')
@@ -74,6 +74,11 @@ export function EventPage() {
     async function load() {
       setError(null)
       try {
+        const settings = await api.getHallSettings()
+        if (!cancelled && settings?.default_hold_hours) {
+          setDefaultHoldHours(settings.default_hold_hours)
+        }
+
         const [clientPage, empList] = await Promise.all([
           api.listClients({ ordering: 'full_name', page: 1 }),
           api.listEmployees({ is_active: true }).catch(() => [] as Employee[]),
@@ -94,11 +99,13 @@ export function EventPage() {
         const ev = await api.getEvent(eventId)
         if (cancelled) return
         setEvent(ev)
+        setWarnings(ev.warnings ?? [])
         setClientId(String(ev.client))
         setTitle(ev.title || '')
         setStartsAt(toLocalInput(ev.starts_at))
         setEndsAt(toLocalInput(ev.ends_at))
         setStatus(ev.status)
+        setHoldUntil(ev.hold_expires_at ? toLocalInput(ev.hold_expires_at) : '')
         setGuests(ev.guests != null ? String(ev.guests) : '')
         setAvgCheck(ev.avg_check != null ? String(ev.avg_check) : '')
         setBanquetTotal(ev.banquet_total != null ? String(ev.banquet_total) : '')
@@ -112,7 +119,9 @@ export function EventPage() {
         setAmountPaid(ev.amount_paid != null ? String(ev.amount_paid) : '')
         setIsFullyPaid(Boolean(ev.is_fully_paid))
 
-        setLines(ev.expense_lines ?? (await api.listExpenses(eventId)))
+        if (isOwner) {
+          setLines(ev.expense_lines ?? (await api.listExpenses(eventId)))
+        }
 
         try {
           const pay = ev.staff_payments ?? (await api.listStaffPayments(eventId))
@@ -134,7 +143,7 @@ export function EventPage() {
     return () => {
       cancelled = true
     }
-  }, [eventId, isNew, search])
+  }, [eventId, isNew, search, isOwner])
 
   const computedPreview = useMemo(() => {
     const g = Number(guests)
@@ -162,10 +171,18 @@ export function EventPage() {
     setIsFullyPaid(Boolean(ev.is_fully_paid))
   }
 
+  function onStatusChange(next: EventStatus) {
+    setStatus(next)
+    if (next === 'hold' && !holdUntil) {
+      setHoldUntil(defaultHoldUntil(defaultHoldHours))
+    }
+  }
+
   async function saveEvent(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError(null)
+    setWarnings([])
     try {
       const paymentBanquet = parseMoney(fullCost)
       const body = {
@@ -174,6 +191,7 @@ export function EventPage() {
         starts_at: fromLocalInput(startsAt),
         ends_at: fromLocalInput(endsAt),
         status,
+        hold_expires_at: status === 'hold' && holdUntil ? fromLocalInput(holdUntil) : null,
         guests: guests === '' ? null : Number(guests),
         avg_check: avgCheck === '' ? null : Number(avgCheck.replace(',', '.')),
         banquet_total:
@@ -192,15 +210,24 @@ export function EventPage() {
 
       if (isNew) {
         const created = await api.createEvent(body)
+        setWarnings(created.warnings ?? [])
         navigate(`/events/${created.id}`, { replace: true })
         return
       }
       if (!eventId) return
       const updated = await api.updateEvent(eventId, body)
       setEvent(updated)
+      setStatus(updated.status)
+      setHoldUntil(updated.hold_expires_at ? toLocalInput(updated.hold_expires_at) : '')
+      setWarnings(updated.warnings ?? [])
       applyPaymentFromEvent(updated)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не удалось сохранить')
+      if (err instanceof ApiError) {
+        setError(err.message)
+        if (err.warnings?.length) setWarnings(err.warnings)
+      } else {
+        setError('Не удалось сохранить')
+      }
     } finally {
       setBusy(false)
     }
@@ -214,6 +241,7 @@ export function EventPage() {
       const updated = await api.confirmEvent(eventId)
       setEvent(updated)
       setStatus(updated.status)
+      setWarnings(updated.warnings ?? [])
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Не удалось подтвердить')
     } finally {
@@ -236,8 +264,41 @@ export function EventPage() {
     }
   }
 
-  async function refreshLines() {
+  async function setBookedFromHold() {
     if (!eventId) return
+    setBusy(true)
+    setError(null)
+    try {
+      const updated = await api.updateEvent(eventId, { status: 'booked', hold_expires_at: null })
+      setEvent(updated)
+      setStatus(updated.status)
+      setHoldUntil('')
+      setWarnings(updated.warnings ?? [])
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Не удалось перевести в бронь')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function releaseHold() {
+    if (!eventId) return
+    setBusy(true)
+    setError(null)
+    try {
+      const updated = await api.updateEvent(eventId, { status: 'draft', hold_expires_at: null })
+      setEvent(updated)
+      setStatus(updated.status)
+      setHoldUntil('')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Не удалось снять холд')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function refreshLines() {
+    if (!eventId || !isOwner) return
     setLines(await api.listExpenses(eventId))
     setEvent(await api.getEvent(eventId))
   }
@@ -261,14 +322,39 @@ export function EventPage() {
     }
   }
 
+  const showOwnerFinance = isOwner
+  const showRevenueMode = isOwner || !isManager
+
   return (
     <div className="stack">
       <Link to="/calendar" className="chip">
         ← Календарь
       </Link>
-      <h1 className="page-title">{isNew ? 'Новое событие' : event?.title || 'Событие'}</h1>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h1 className="page-title" style={{ margin: 0 }}>
+          {isNew ? 'Новое событие' : event?.title || 'Событие'}
+        </h1>
+        {status === 'hold' ? (
+          <HoldChip holdUntil={holdUntil ? fromLocalInput(holdUntil) : event?.hold_expires_at} />
+        ) : null}
+      </div>
 
       {error ? <div className="banner banner-error">{error}</div> : null}
+      <WarningBanner warnings={warnings} />
+
+      {status === 'hold' && !isNew ? (
+        <div className="banner banner-warning row" style={{ justifyContent: 'space-between' }}>
+          <span>Холд активен — переведите в бронь или снимите</span>
+          <div className="row">
+            <button type="button" className="btn btn-primary btn-compact" disabled={busy} onClick={() => void setBookedFromHold()}>
+              В бронь
+            </button>
+            <button type="button" className="btn btn-ghost btn-compact" disabled={busy} onClick={() => void releaseHold()}>
+              Снять холд
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <form className="panel stack" onSubmit={(e) => void saveEvent(e)}>
         <div className="form-grid two">
@@ -317,9 +403,10 @@ export function EventPage() {
             <select
               id="status"
               value={status}
-              onChange={(e) => setStatus(e.target.value as typeof status)}
+              onChange={(e) => onStatusChange(e.target.value as EventStatus)}
             >
               <option value="draft">{STATUS_LABEL.draft}</option>
+              <option value="hold">{STATUS_LABEL.hold}</option>
               <option value="booked">{STATUS_LABEL.booked}</option>
               <option value="cancelled">{STATUS_LABEL.cancelled}</option>
             </select>
@@ -334,77 +421,104 @@ export function EventPage() {
               onChange={(e) => setGuests(e.target.value.replace(/\D/g, ''))}
             />
           </div>
+          {status === 'hold' ? (
+            <div className="field">
+              <label htmlFor="hold-until">Холд до</label>
+              <input
+                id="hold-until"
+                type="datetime-local"
+                value={holdUntil}
+                onChange={(e) => setHoldUntil(e.target.value)}
+                required
+              />
+            </div>
+          ) : null}
         </div>
 
-        <div>
-          <div style={{ marginBottom: 8, fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
-            Режим выручки
-          </div>
-          <div className="radio-row">
-            <label>
-              <input
-                type="radio"
-                name="revenue_mode"
-                checked={revenueMode === 'avg_check'}
-                onChange={() => setRevenueMode('avg_check')}
-              />
-              Средний чек × гости
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="revenue_mode"
-                checked={revenueMode === 'banquet_total'}
-                onChange={() => setRevenueMode('banquet_total')}
-              />
-              Фикс. сумма банкета
-            </label>
-          </div>
-        </div>
+        {showRevenueMode ? (
+          <>
+            <div>
+              <div style={{ marginBottom: 8, fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
+                Режим выручки
+              </div>
+              <div className="radio-row">
+                <label>
+                  <input
+                    type="radio"
+                    name="revenue_mode"
+                    checked={revenueMode === 'avg_check'}
+                    onChange={() => setRevenueMode('avg_check')}
+                  />
+                  Средний чек × гости
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="revenue_mode"
+                    checked={revenueMode === 'banquet_total'}
+                    onChange={() => setRevenueMode('banquet_total')}
+                  />
+                  Фикс. сумма банкета
+                </label>
+              </div>
+            </div>
 
-        <div className="form-grid two">
-          <div className="field">
-            <label htmlFor="avg">Средний чек</label>
-            <input
-              id="avg"
-              className="tabular"
-              value={avgCheck}
-              onChange={(e) => setAvgCheck(e.target.value)}
-              disabled={revenueMode !== 'avg_check'}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="banquet">Сумма банкета (режим)</label>
-            <input
-              id="banquet"
-              className="tabular"
-              value={banquetTotal}
-              onChange={(e) => {
-                setBanquetTotal(e.target.value)
-                if (revenueMode === 'banquet_total') setFullCost(e.target.value)
-              }}
-              disabled={revenueMode !== 'banquet_total'}
-            />
-          </div>
-        </div>
+            <div className="form-grid two">
+              <div className="field">
+                <label htmlFor="avg">Средний чек</label>
+                <input
+                  id="avg"
+                  className="tabular"
+                  value={avgCheck}
+                  onChange={(e) => setAvgCheck(e.target.value)}
+                  disabled={revenueMode !== 'avg_check'}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="banquet">Сумма банкета (режим)</label>
+                <input
+                  id="banquet"
+                  className="tabular"
+                  value={banquetTotal}
+                  onChange={(e) => {
+                    setBanquetTotal(e.target.value)
+                    if (revenueMode === 'banquet_total') setFullCost(e.target.value)
+                  }}
+                  disabled={revenueMode !== 'banquet_total'}
+                />
+              </div>
+            </div>
+          </>
+        ) : null}
 
         <section className="muted-block stack">
           <h2 style={{ margin: 0, fontSize: 'var(--text-lg)', fontWeight: 500 }}>Оплата</h2>
           <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
-            Предоплата и внесённые суммы по этой брони
+            Предоплата и статус оплаты по этой брони
           </p>
           <div className="form-grid two">
-            <div className="field">
-              <label htmlFor="full-cost">Полная стоимость банкета</label>
-              <MoneyInput
-                id="full-cost"
-                value={fullCost}
-                onChange={(v) => {
-                  setFullCost(v)
-                  if (revenueMode === 'banquet_total') setBanquetTotal(v)
-                }}
-              />
-            </div>
+            {showOwnerFinance || !isManager ? (
+              <div className="field">
+                <label htmlFor="full-cost">Полная стоимость банкета</label>
+                <MoneyInput
+                  id="full-cost"
+                  value={fullCost}
+                  onChange={(v) => {
+                    setFullCost(v)
+                    if (revenueMode === 'banquet_total') setBanquetTotal(v)
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor="full-cost">Полная стоимость банкета</label>
+                <MoneyInput
+                  id="full-cost"
+                  value={fullCost}
+                  onChange={(v) => setFullCost(v)}
+                />
+              </div>
+            )}
             <div className="field">
               <label htmlFor="deposit">Предоплата</label>
               <MoneyInput id="deposit" value={depositAmount} onChange={setDepositAmount} />
@@ -442,29 +556,29 @@ export function EventPage() {
           <textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
 
-        <div className="muted-block row" style={{ justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>Выручка (расчёт)</div>
-            <div className="tabular" style={{ fontWeight: 600 }}>
-              {formatMoney(event?.revenue ?? computedPreview)}
+        {showOwnerFinance && event ? (
+          <div className="muted-block row" style={{ justifyContent: 'space-between' }}>
+            <div>
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>Выручка (расчёт)</div>
+              <div className="tabular" style={{ fontWeight: 600 }}>
+                {formatMoney(event.revenue ?? computedPreview)}
+              </div>
             </div>
-          </div>
-          {event ? (
             <div className="row">
               <span className="chip">Расходы {formatMoney(event.expenses_total)}</span>
               <span className="chip">Персонал {formatMoney(event.staff_payments_total)}</span>
-              <span className={`chip${event.profit >= 0 ? ' chip-brand' : ' chip-danger'}`}>
+              <span className={`chip${(event.profit ?? 0) >= 0 ? ' chip-brand' : ' chip-danger'}`}>
                 Прибыль {formatMoney(event.profit)}
               </span>
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
 
         <div className="row">
           <button type="submit" className="btn btn-primary" disabled={busy || !clientId}>
             Сохранить
           </button>
-          {!isNew && status === 'draft' ? (
+          {!isNew && (status === 'draft' || status === 'hold') ? (
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void confirm()}>
               Подтвердить бронь
             </button>
@@ -479,71 +593,120 @@ export function EventPage() {
 
       {!isNew && eventId ? (
         <section className="panel">
-          <h2 style={{ marginTop: 0, fontSize: 'var(--text-lg)' }}>Расходы</h2>
-          <p style={{ marginTop: 0, color: 'var(--color-ink-muted)', fontSize: 'var(--text-sm)' }}>
-            Аренда зала — помесячно в «Отчётах». Зарплаты — через выплаты сотрудникам ниже.
-          </p>
-          <ExpenseForm
-            lines={lines}
-            payouts={payouts}
-            employees={employees}
-            payoutsReady={payoutsReady}
-            busy={busy}
-            onCreate={async (body) => {
-              setBusy(true)
-              try {
-                await api.createExpense(eventId, body)
-                await refreshLines()
-              } finally {
-                setBusy(false)
-              }
-            }}
-            onUpdate={async (lineId, body) => {
-              setBusy(true)
-              try {
-                await api.updateExpense(lineId, body)
-                await refreshLines()
-              } finally {
-                setBusy(false)
-              }
-            }}
-            onDelete={async (lineId) => {
-              setBusy(true)
-              try {
-                await api.deleteExpense(lineId)
-                await refreshLines()
-              } finally {
-                setBusy(false)
-              }
-            }}
-            onCreatePayout={async (body) => {
-              setBusy(true)
-              try {
-                await api.createStaffPayment(eventId, body)
-                await refreshPayouts()
-              } finally {
-                setBusy(false)
-              }
-            }}
-            onUpdatePayout={async (payoutId, body) => {
-              setBusy(true)
-              try {
-                await api.updateStaffPayment(payoutId, body)
-                await refreshPayouts()
-              } finally {
-                setBusy(false)
-              }
-            }}
-            onDeletePayout={async (payoutId) => {
-              setBusy(true)
-              try {
-                await api.deleteStaffPayment(payoutId)
-                await refreshPayouts()
-              } finally {
-                setBusy(false)
-              }
-            }}
-          />
+          {isOwner ? (
+            <>
+              <h2 style={{ marginTop: 0, fontSize: 'var(--text-lg)' }}>Расходы</h2>
+              <p style={{ marginTop: 0, color: 'var(--color-ink-muted)', fontSize: 'var(--text-sm)' }}>
+                Аренда зала — помесячно в «Отчётах». Зарплаты — через выплаты сотрудникам ниже.
+              </p>
+              <ExpenseForm
+                lines={lines}
+                payouts={payouts}
+                employees={employees}
+                payoutsReady={payoutsReady}
+                busy={busy}
+                onCreate={async (body) => {
+                  setBusy(true)
+                  try {
+                    await api.createExpense(eventId, body)
+                    await refreshLines()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+                onUpdate={async (lineId, body) => {
+                  setBusy(true)
+                  try {
+                    await api.updateExpense(lineId, body)
+                    await refreshLines()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+                onDelete={async (lineId) => {
+                  setBusy(true)
+                  try {
+                    await api.deleteExpense(lineId)
+                    await refreshLines()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+                onCreatePayout={async (body) => {
+                  setBusy(true)
+                  try {
+                    await api.createStaffPayment(eventId, body)
+                    await refreshPayouts()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+                onUpdatePayout={async (payoutId, body) => {
+                  setBusy(true)
+                  try {
+                    await api.updateStaffPayment(payoutId, body)
+                    await refreshPayouts()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+                onDeletePayout={async (payoutId) => {
+                  setBusy(true)
+                  try {
+                    await api.deleteStaffPayment(payoutId)
+                    await refreshPayouts()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <h2 style={{ marginTop: 0, fontSize: 'var(--text-lg)' }}>Выплаты персоналу</h2>
+              <p style={{ marginTop: 0, color: 'var(--color-ink-muted)', fontSize: 'var(--text-sm)' }}>
+                Назначение выплат на событии. Полный P&L зала недоступен.
+              </p>
+              <ExpenseForm
+                lines={[]}
+                payouts={payouts}
+                employees={employees}
+                payoutsReady={payoutsReady}
+                busy={busy}
+                managerMode
+                onCreate={async () => undefined}
+                onUpdate={async () => undefined}
+                onDelete={async () => undefined}
+                onCreatePayout={async (body) => {
+                  setBusy(true)
+                  try {
+                    await api.createStaffPayment(eventId, body)
+                    await refreshPayouts()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+                onUpdatePayout={async (payoutId, body) => {
+                  setBusy(true)
+                  try {
+                    await api.updateStaffPayment(payoutId, body)
+                    await refreshPayouts()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+                onDeletePayout={async (payoutId) => {
+                  setBusy(true)
+                  try {
+                    await api.deleteStaffPayment(payoutId)
+                    await refreshPayouts()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              />
+            </>
+          )}
         </section>
       ) : null}
     </div>

@@ -2,8 +2,10 @@ import { format } from 'date-fns'
 import { ru } from 'date-fns/locale'
 import { Link } from 'react-router-dom'
 import type { CalendarDay } from '../api/types'
-import { formatTimeRu, STATUS_LABEL } from '../utils/format'
+import { formatTimeRu, statusChipClass, STATUS_LABEL } from '../utils/format'
 import { EmptyState } from './EmptyState'
+import { HoldChip } from './HoldChip'
+import { WarningBanner } from './WarningBanner'
 
 interface DaySheetProps {
   date: Date
@@ -14,30 +16,40 @@ interface DaySheetProps {
 
 export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
   const events = day?.events ?? []
-  const bookedGuestsHint = events.filter((e) => e.status === 'booked').length
+  const active = events.filter((e) => e.status !== 'cancelled')
+  const guests =
+    day?.guests_total ?? active.reduce((sum, e) => sum + (Number(e.guests) || 0), 0)
   const title = format(date, 'd MMMM, EEEE', { locale: ru })
+  const warnings = day?.warnings ?? []
 
   const content = (
     <>
       <div className="day-sheet-header">
         <div>
           <h3>{title}</h3>
-          <div style={{ marginTop: 6 }}>
+          <div style={{ marginTop: 6 }} className="row">
             <span className="chip chip-brass">
               {events.length
-                ? `${events.length} ${events.length === 1 ? 'событие' : 'события'}${
-                    bookedGuestsHint ? ` · броней ${bookedGuestsHint}` : ''
-                  }`
+                ? `${active.length || events.length} ${
+                    (active.length || events.length) === 1 ? 'событие' : 'события'
+                  }${guests ? ` · ${guests} гостей` : ''}`
                 : 'Свободно'}
             </span>
+            {day?.has_conflict ||
+            day?.has_density_warning ||
+            (day?.warnings && day.warnings.length > 0) ? (
+              <span className="chip chip-danger">Плотность</span>
+            ) : null}
           </div>
         </div>
         {variant === 'sheet' ? (
-          <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Закрыть">
+          <button type="button" className="btn btn-ghost btn-compact" onClick={onClose} aria-label="Закрыть">
             ✕
           </button>
         ) : null}
       </div>
+
+      <WarningBanner warnings={warnings} />
 
       {events.length === 0 ? (
         <EmptyState
@@ -61,11 +73,16 @@ export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
                 <span>
                   {formatTimeRu(ev.starts_at)}–{formatTimeRu(ev.ends_at)} · {ev.title || 'Событие'}
                 </span>
-                <span className={`chip${ev.status === 'cancelled' ? ' chip-cancelled' : ev.status === 'booked' ? ' chip-brand' : ''}`}>
-                  {STATUS_LABEL[ev.status]}
-                </span>
+                {ev.status === 'hold' ? (
+                  <HoldChip holdUntil={ev.hold_expires_at} compact />
+                ) : (
+                  <span className={statusChipClass(ev.status)}>{STATUS_LABEL[ev.status]}</span>
+                )}
               </div>
-              <div className="meta">{ev.client_name}</div>
+              <div className="meta">
+                {ev.client_name}
+                {ev.guests != null ? ` · ${ev.guests} гостей` : ''}
+              </div>
             </Link>
           ))}
           <div style={{ marginTop: 16 }}>

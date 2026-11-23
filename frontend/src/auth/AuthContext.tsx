@@ -7,16 +7,30 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { api, ApiError, getToken, setToken, type UserBrief } from '../api'
+import { api, ApiError, getToken, setToken, type UserBrief, type UserRole } from '../api'
 
 interface AuthState {
   user: UserBrief | null
+  role: UserRole | null
+  isOwner: boolean
+  isManager: boolean
   loading: boolean
-  login: (username: string, password: string) => Promise<void>
+  login: (username: string, password: string) => Promise<UserBrief>
   logout: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthState | null>(null)
+
+function normalizeRole(raw: unknown): UserRole {
+  if (raw === 'manager') return 'manager'
+  // owner / admin / staff → owner shell
+  return 'owner'
+}
+
+function withRole(user: UserBrief, roleHint?: UserRole | string | null): UserBrief {
+  const role = normalizeRole(roleHint ?? user.role)
+  return { ...user, role }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserBrief | null>(null)
@@ -31,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       try {
         const me = await api.me()
-        if (!cancelled) setUser(me)
+        if (!cancelled) setUser(withRole(me))
       } catch {
         setToken(null)
         if (!cancelled) setUser(null)
@@ -48,7 +62,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (username: string, password: string) => {
     const res = await api.login(username, password)
     setToken(res.token)
-    setUser(res.user)
+    const next = withRole(res.user, res.role ?? res.user.role)
+    setUser(next)
+    return next
   }, [])
 
   const logout = useCallback(async () => {
@@ -64,9 +80,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const role = user?.role ?? null
   const value = useMemo(
-    () => ({ user, loading, login, logout }),
-    [user, loading, login, logout],
+    () => ({
+      user,
+      role,
+      isOwner: role === 'owner',
+      isManager: role === 'manager',
+      loading,
+      login,
+      logout,
+    }),
+    [user, role, loading, login, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
