@@ -2,8 +2,10 @@ from decimal import Decimal
 
 from django.db import transaction
 
-from crm.models import Event
+from crm.models import Event, HallSettings
+from crm.services.holds import apply_hold_defaults
 from crm.services.overlap import OverlapError, assert_no_booked_overlap
+from crm.services.warnings import collect_event_warnings
 
 
 class EventValidationError(Exception):
@@ -36,15 +38,32 @@ def validate_revenue_for_booked(event: Event) -> None:
             )
 
 
-def save_event(event: Event, *, category_codes: list[str] | None = None) -> Event:
+def save_event(
+    event: Event,
+    *,
+    category_codes: list[str] | None = None,
+    collect_warnings: bool = True,
+) -> tuple[Event, list[dict]]:
     if event.ends_at <= event.starts_at:
         raise EventValidationError(
             "Время окончания должно быть позже начала.",
             errors={"ends_at": ["Должно быть позже starts_at."]},
         )
     validate_revenue_for_booked(event)
+    apply_hold_defaults(event)
+
     if event.status == Event.Status.BOOKED:
         assert_no_booked_overlap(event.starts_at, event.ends_at, exclude_pk=event.pk)
+
+    warnings: list[dict] = []
+    if collect_warnings and event.status != Event.Status.CANCELLED:
+        warnings = collect_event_warnings(
+            starts_at=event.starts_at,
+            ends_at=event.ends_at,
+            guests=event.guests,
+            status=event.status,
+            exclude_pk=event.pk,
+        )
 
     with transaction.atomic():
         event.sync_fully_paid()
@@ -54,7 +73,7 @@ def save_event(event: Event, *, category_codes: list[str] | None = None) -> Even
 
             cats = list(Category.objects.filter(code__in=category_codes))
             event.categories.set(cats)
-    return event
+    return event, warnings
 
 
 def cancel_event(event: Event) -> Event:
@@ -65,8 +84,13 @@ def cancel_event(event: Event) -> Event:
 
 def confirm_event(event: Event) -> Event:
     event.status = Event.Status.BOOKED
-    return save_event(event)
+    event, _ = save_event(event, collect_warnings=False)
+    return event
 
 
 def event_revenue(event: Event) -> Decimal:
     return event.revenue
+
+
+def effective_hall_settings() -> HallSettings:
+    return HallSettings.get_solo()

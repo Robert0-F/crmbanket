@@ -22,3 +22,16 @@ def assert_no_booked_overlap(starts_at, ends_at, exclude_pk=None) -> None:
     other = find_booked_overlap(starts_at, ends_at, exclude_pk=exclude_pk)
     if other:
         raise OverlapError(other)
+
+
+def find_soft_overlaps(starts_at, ends_at, exclude_pk=None) -> list[Event]:
+    """
+    Soft conflicts: overlap with hold or booked (for warnings).
+    booked∩booked is hard-blocked separately via assert_no_booked_overlap.
+    """
+    qs = Event.objects.filter(
+        status__in=[Event.Status.HOLD, Event.Status.BOOKED]
+    ).filter(starts_at__lt=ends_at, ends_at__gt=starts_at)
+    if exclude_pk:
+        qs = qs.exclude(pk=exclude_pk)
+    return list(qs.select_related("client").order_by("starts_at"))

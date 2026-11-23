@@ -1,21 +1,43 @@
+from datetime import timedelta
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
+from django.utils import timezone
 from rest_framework import serializers
 
+from accounts.models import UserProfile
+from accounts.roles import get_user_role, is_owner
 from crm.models import (
+    AvailabilityShare,
     Category,
     Client,
     Employee,
     Event,
+    EventLog,
     EventStaffPayment,
     ExpenseLine,
+    HallSettings,
     MonthlyHallRent,
     StaffRole,
 )
 from crm.services.clients import upsert_client
 from crm.services.events import EventValidationError, save_event
+from crm.services.holds import default_hold_expires_at
 from crm.services.overlap import OverlapError
 from crm.services.phone import normalize_phone
+
+User = get_user_model()
+
+# Fields stripped from manager event responses (P&L / hall money rollups).
+MANAGER_EVENT_OMIT = frozenset(
+    {
+        "revenue",
+        "expenses_total",
+        "profit",
+        "expense_lines",
+    }
+)
 
 
 class StaffRoleSerializer(serializers.ModelSerializer):
@@ -273,6 +295,13 @@ class EventStaffPaymentWriteSerializer(serializers.Serializer):
     comment = serializers.CharField(required=False, allow_blank=True, default="")
 
 
+class EventLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EventLog
+        fields = ("id", "at", "actor", "message")
+        read_only_fields = fields
+
+
 class EventSerializer(serializers.ModelSerializer):
     client = ClientField()
     client_detail = ClientBriefSerializer(source="client", read_only=True)
@@ -291,10 +320,11 @@ class EventSerializer(serializers.ModelSerializer):
         required=False,
     )
     expense_lines = ExpenseLineSerializer(many=True, read_only=True)
-    # Write: nested list replaces payouts. Read: injected in to_representation.
     staff_payments = EventStaffPaymentWriteSerializer(
         many=True, required=False, write_only=True
     )
+    logs = EventLogSerializer(many=True, read_only=True)
+    warnings = serializers.SerializerMethodField()
 
     class Meta:
         model = Event
@@ -306,6 +336,8 @@ class EventSerializer(serializers.ModelSerializer):
             "starts_at",
             "ends_at",
             "status",
+            "hold_expires_at",
+            "hold_released_reason",
             "guests",
             "avg_check",
             "banquet_total",
@@ -323,6 +355,8 @@ class EventSerializer(serializers.ModelSerializer):
             "categories",
             "expense_lines",
             "staff_payments",
+            "logs",
+            "warnings",
             "created_at",
             "updated_at",
         )
@@ -332,10 +366,13 @@ class EventSerializer(serializers.ModelSerializer):
             "expenses_total",
             "staff_payments_total",
             "profit",
+            "hold_released_reason",
             "created_at",
             "updated_at",
             "client_detail",
             "expense_lines",
+            "logs",
+            "warnings",
         )
 
     def __init__(self, *args, **kwargs):
@@ -343,8 +380,17 @@ class EventSerializer(serializers.ModelSerializer):
         include_expenses = self.context.get("include_expenses", False)
         if not include_expenses:
             self.fields.pop("expense_lines", None)
+            self.fields.pop("logs", None)
         if self.context.get("omit_staff_payments_input"):
             self.fields.pop("staff_payments", None)
+        # Manager-safe: strip P&L fields
+        request = self.context.get("request")
+        if request is not None and not is_owner(request.user):
+            for key in MANAGER_EVENT_OMIT:
+                self.fields.pop(key, None)
+
+    def get_warnings(self, obj):
+        return self.context.get("warnings") or getattr(obj, "_warnings", None) or []
 
     def validate_deposit_amount(self, value):
         if value is not None and value < 0:
@@ -356,18 +402,33 @@ class EventSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Сумма оплаты не может быть отрицательной.")
         return value
 
+    def validate_status(self, value):
+        allowed = {c.value for c in Event.Status}
+        if value not in allowed:
+            raise serializers.ValidationError("Неизвестный статус.")
+        return value
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["categories"] = list(instance.categories.values_list("code", flat=True))
         if self.context.get("include_expenses", False):
             payments = instance.staff_payments.select_related("employee").all()
             data["staff_payments"] = EventStaffPaymentSerializer(payments, many=True).data
+            if "logs" in self.fields:
+                logs = instance.logs.all()[:50]
+                data["logs"] = EventLogSerializer(logs, many=True).data
+        # Always surface warnings key on write responses
+        if "warnings" not in data:
+            data["warnings"] = self.get_warnings(instance)
+        request = self.context.get("request")
+        if request is not None and not is_owner(request.user):
+            for key in MANAGER_EVENT_OMIT:
+                data.pop(key, None)
         return data
 
     def _apply_staff_payments(self, event, payments):
         if payments is None:
             return
-        # Replace set when write payload provided
         EventStaffPayment.objects.filter(event=event).delete()
         seen = set()
         for row in payments:
@@ -391,12 +452,21 @@ class EventSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         categories = validated_data.pop("categories", [])
         staff_payments = validated_data.pop("staff_payments", None)
+        if (
+            validated_data.get("status") == Event.Status.HOLD
+            and not validated_data.get("hold_expires_at")
+        ):
+            validated_data["hold_expires_at"] = default_hold_expires_at()
         event = Event(**validated_data)
         try:
-            save_event(event, category_codes=[c.code for c in categories])
+            event, warnings = save_event(
+                event, category_codes=[c.code for c in categories]
+            )
         except (OverlapError, EventValidationError):
             raise
         self._apply_staff_payments(event, staff_payments)
+        self.context["warnings"] = warnings
+        event._warnings = warnings
         return event
 
     def update(self, instance, validated_data):
@@ -404,12 +474,19 @@ class EventSerializer(serializers.ModelSerializer):
         staff_payments = validated_data.pop("staff_payments", None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
+        if (
+            instance.status == Event.Status.HOLD
+            and instance.hold_expires_at is None
+        ):
+            instance.hold_expires_at = default_hold_expires_at()
         codes = [c.code for c in categories] if categories is not None else None
         try:
-            save_event(instance, category_codes=codes)
+            instance, warnings = save_event(instance, category_codes=codes)
         except (OverlapError, EventValidationError):
             raise
         self._apply_staff_payments(instance, staff_payments)
+        self.context["warnings"] = warnings
+        instance._warnings = warnings
         return instance
 
 
@@ -440,9 +517,180 @@ class CalendarEventBriefSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Event
-        fields = ("id", "title", "status", "starts_at", "ends_at", "client_name")
+        fields = (
+            "id",
+            "title",
+            "status",
+            "starts_at",
+            "ends_at",
+            "client_name",
+            "hold_expires_at",
+            "guests",
+        )
 
 
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()
     password = serializers.CharField(write_only=True)
+
+
+class ManagerUserSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    username = serializers.CharField(max_length=150)
+    full_name = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    is_active = serializers.BooleanField(required=False, default=True)
+    role = serializers.CharField(read_only=True)
+    password = serializers.CharField(write_only=True, required=False, min_length=6)
+
+    def create(self, validated_data):
+        password = validated_data.pop("password", None)
+        if not password:
+            raise serializers.ValidationError(
+                {"password": ["Укажите пароль при создании менеджера."]}
+            )
+        username = validated_data["username"].strip()
+        if User.objects.filter(username=username).exists():
+            raise serializers.ValidationError(
+                {"username": ["Пользователь с таким логином уже есть."]}
+            )
+        user = User.objects.create_user(
+            username=username,
+            password=password,
+            is_staff=False,
+            is_superuser=False,
+            is_active=validated_data.get("is_active", True),
+        )
+        UserProfile.objects.update_or_create(
+            user=user,
+            defaults={
+                "role": UserProfile.Role.MANAGER,
+                "full_name": (validated_data.get("full_name") or "").strip(),
+            },
+        )
+        return user
+
+    def update(self, instance, validated_data):
+        # Managers CRUD: only is_active / full_name (not role, not username change required)
+        if "is_active" in validated_data:
+            instance.is_active = validated_data["is_active"]
+            instance.save(update_fields=["is_active"])
+            if not instance.is_active:
+                from rest_framework.authtoken.models import Token
+
+                Token.objects.filter(user=instance).delete()
+        if "full_name" in validated_data:
+            profile, _ = UserProfile.objects.get_or_create(
+                user=instance,
+                defaults={"role": UserProfile.Role.MANAGER},
+            )
+            profile.full_name = (validated_data.get("full_name") or "").strip()
+            profile.role = UserProfile.Role.MANAGER
+            profile.save(update_fields=["full_name", "role"])
+        if "password" in validated_data and validated_data["password"]:
+            instance.set_password(validated_data["password"])
+            instance.save()
+        return instance
+
+    def to_representation(self, instance):
+        profile = getattr(instance, "profile", None)
+        if profile is None:
+            try:
+                profile = instance.profile
+            except UserProfile.DoesNotExist:
+                profile = None
+        return {
+            "id": instance.id,
+            "username": instance.username,
+            "full_name": (profile.full_name if profile else "") or "",
+            "is_active": instance.is_active,
+            "role": UserProfile.Role.MANAGER,
+        }
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    password = serializers.CharField(min_length=6, write_only=True)
+
+
+class HallSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = HallSettings
+        fields = (
+            "default_hold_hours",
+            "hold_expire_to",
+            "max_events_per_day",
+            "max_guests_per_day",
+            "updated_at",
+        )
+        read_only_fields = ("updated_at",)
+
+
+class AvailabilityShareSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, default=""
+    )
+    ttl_days = serializers.IntegerField(
+        write_only=True, required=False, min_value=1, default=7
+    )
+    public_path = serializers.SerializerMethodField()
+    has_password = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AvailabilityShare
+        fields = (
+            "id",
+            "token",
+            "date_from",
+            "date_to",
+            "expires_at",
+            "revoked_at",
+            "created_at",
+            "created_by",
+            "password",
+            "ttl_days",
+            "public_path",
+            "has_password",
+        )
+        read_only_fields = (
+            "id",
+            "token",
+            "expires_at",
+            "revoked_at",
+            "created_at",
+            "created_by",
+            "public_path",
+            "has_password",
+        )
+
+    def get_has_password(self, obj):
+        return bool(obj.password_hash)
+
+    def get_public_path(self, obj):
+        return f"/api/public/availability/{obj.token}/"
+
+    def validate(self, attrs):
+        date_from = attrs.get("date_from")
+        date_to = attrs.get("date_to")
+        if date_from and date_to and date_to < date_from:
+            raise serializers.ValidationError(
+                {"date_to": ["Дата «по» не может быть раньше «с»."]}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        import secrets
+
+        password = validated_data.pop("password", "") or ""
+        ttl_days = validated_data.pop("ttl_days", 7)
+        request = self.context["request"]
+        token = secrets.token_urlsafe(24)
+        expires_at = timezone.now() + timedelta(days=ttl_days)
+        share = AvailabilityShare(
+            token=token,
+            created_by=request.user,
+            date_from=validated_data["date_from"],
+            date_to=validated_data["date_to"],
+            expires_at=expires_at,
+            password_hash=make_password(password) if password else "",
+        )
+        share.save()
+        return share

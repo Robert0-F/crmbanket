@@ -1,8 +1,10 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Sum
+from django.utils import timezone
 
 
 class StaffRole(models.Model):
@@ -94,6 +96,7 @@ class Client(models.Model):
 class Event(models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Черновик"
+        HOLD = "hold", "Холд"
         BOOKED = "booked", "Забронирован"
         CANCELLED = "cancelled", "Отменён"
 
@@ -113,6 +116,15 @@ class Event(models.Model):
     ends_at = models.DateTimeField("Окончание")
     status = models.CharField(
         "Статус", max_length=16, choices=Status.choices, default=Status.DRAFT
+    )
+    hold_expires_at = models.DateTimeField(
+        "Холд до",
+        blank=True,
+        null=True,
+        help_text="Дедлайн hold (alias plan: hold_until).",
+    )
+    hold_released_reason = models.CharField(
+        "Причина снятия холда", max_length=255, blank=True, default=""
     )
     guests = models.PositiveIntegerField("Гости", blank=True, null=True)
     avg_check = models.DecimalField(
@@ -187,7 +199,16 @@ class Event(models.Model):
 
     @property
     def is_busy_on_calendar(self) -> bool:
-        return self.status == self.Status.BOOKED
+        return self.status in (self.Status.BOOKED, self.Status.HOLD)
+
+    def has_deposit_paid(self) -> bool:
+        """Deposit considered paid → expire_holds must not auto-release."""
+        if self.deposit_paid_at is not None:
+            return True
+        if self.deposit_amount is not None and self.deposit_amount > 0:
+            paid = self.amount_paid if self.amount_paid is not None else Decimal("0")
+            return Decimal(paid) >= Decimal(self.deposit_amount)
+        return False
 
     def sync_fully_paid(self) -> None:
         """Если amount_paid задан и есть целевая сумма — выставить is_fully_paid."""
@@ -296,3 +317,114 @@ class MonthlyHallRent(models.Model):
             raise ValidationError({"month": "Месяц должен быть от 1 до 12."})
         if self.amount is not None and self.amount < 0:
             raise ValidationError({"amount": "Сумма не может быть отрицательной."})
+
+
+class HallSettings(models.Model):
+    """Singleton (pk=1): hold TTL and density thresholds. Owner-writable."""
+
+    class HoldExpireTo(models.TextChoices):
+        DRAFT = "draft", "Черновик"
+        CANCELLED = "cancelled", "Отменён"
+
+    default_hold_hours = models.PositiveIntegerField(
+        "Холд по умолчанию (часы)", default=48
+    )
+    hold_expire_to = models.CharField(
+        "Куда снимать просроченный холд",
+        max_length=16,
+        choices=HoldExpireTo.choices,
+        default=HoldExpireTo.DRAFT,
+    )
+    max_events_per_day = models.PositiveIntegerField(
+        "Макс. событий в день (плотность)", default=2
+    )
+    max_guests_per_day = models.PositiveIntegerField(
+        "Макс. гостей в день (плотность)", default=120
+    )
+    updated_at = models.DateTimeField("Обновлён", auto_now=True)
+
+    class Meta:
+        verbose_name = "Настройки зала"
+        verbose_name_plural = "Настройки зала"
+
+    def __str__(self) -> str:
+        return "Настройки зала"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_solo(cls) -> "HallSettings":
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class EventLog(models.Model):
+    """Append-only timeline note on an event (hold expire, etc.)."""
+
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.CASCADE,
+        related_name="logs",
+        verbose_name="Мероприятие",
+    )
+    at = models.DateTimeField("Когда", default=timezone.now, db_index=True)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="event_logs",
+        verbose_name="Кто",
+    )
+    message = models.TextField("Сообщение")
+
+    class Meta:
+        ordering = ["-at"]
+        verbose_name = "Запись ленты события"
+        verbose_name_plural = "Лента событий"
+
+    def __str__(self) -> str:
+        return f"#{self.event_id}: {self.message[:60]}"
+
+
+class AvailabilityShare(models.Model):
+    """Public free/busy share link (token, TTL, optional password)."""
+
+    token = models.CharField("Токен", max_length=64, unique=True, db_index=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="availability_shares",
+        verbose_name="Создал",
+    )
+    date_from = models.DateField("С")
+    date_to = models.DateField("По")
+    expires_at = models.DateTimeField("Истекает")
+    password_hash = models.CharField(
+        "Хеш пароля", max_length=128, blank=True, default=""
+    )
+    revoked_at = models.DateTimeField("Отозван", blank=True, null=True)
+    created_at = models.DateTimeField("Создан", auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Ссылка свободных дат"
+        verbose_name_plural = "Ссылки свободных дат"
+
+    def __str__(self) -> str:
+        return f"{self.token} ({self.date_from}…{self.date_to})"
+
+    @property
+    def is_active(self) -> bool:
+        if self.revoked_at is not None:
+            return False
+        return timezone.now() < self.expires_at
+
+    def check_password(self, raw: str | None) -> bool:
+        if not self.password_hash:
+            return True
+        from django.contrib.auth.hashers import check_password
+
+        return check_password(raw or "", self.password_hash)

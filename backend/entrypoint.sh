@@ -6,6 +6,8 @@ mkdir -p "$(dirname "${DJANGO_DB_PATH:-/data/db.sqlite3}")"
 python manage.py migrate --noinput
 python manage.py collectstatic --noinput
 python manage.py seed_demo
+# Wave 3: clear overdue holds once on boot; schedule expire_holds every 5–15m in prod.
+python manage.py expire_holds
 
 exec gunicorn config.wsgi:application \
   --bind 0.0.0.0:8000 \

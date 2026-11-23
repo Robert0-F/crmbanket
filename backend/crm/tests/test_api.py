@@ -284,7 +284,9 @@ class ApiSmokeTests(APITestCase):
             f"/api/stats/summary/?from={day0.isoformat()}&to={day1.isoformat()}&include_drafts=true"
         )
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.data["forecast"]["statuses_included"], ["booked", "draft"])
+        self.assertEqual(
+            r.data["forecast"]["statuses_included"], ["booked", "draft", "hold"]
+        )
         self.assertEqual(r.data["forecast"]["events_count"], 2)
         self.assertEqual(
             Decimal(str(r.data["forecast"]["expected_revenue"])), Decimal("15000")

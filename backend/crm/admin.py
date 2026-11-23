@@ -1,12 +1,15 @@
 from django.contrib import admin
 
 from .models import (
+    AvailabilityShare,
     Category,
     Client,
     Employee,
     Event,
+    EventLog,
     EventStaffPayment,
     ExpenseLine,
+    HallSettings,
     MonthlyHallRent,
     StaffRole,
 )
@@ -41,6 +44,13 @@ class EventStaffPaymentInline(admin.TabularInline):
     extra = 0
 
 
+class EventLogInline(admin.TabularInline):
+    model = EventLog
+    extra = 0
+    readonly_fields = ("at", "actor", "message")
+    can_delete = False
+
+
 @admin.register(Client)
 class ClientAdmin(admin.ModelAdmin):
     list_display = ("full_name", "phone", "telegram_username", "created_at")
@@ -56,6 +66,7 @@ class EventAdmin(admin.ModelAdmin):
         "starts_at",
         "ends_at",
         "status",
+        "hold_expires_at",
         "guests",
         "deposit_amount",
         "amount_paid",
@@ -66,7 +77,7 @@ class EventAdmin(admin.ModelAdmin):
     list_filter = ("status", "source", "revenue_mode", "is_fully_paid")
     search_fields = ("title", "client__full_name", "client__phone", "notes")
     filter_horizontal = ("categories",)
-    inlines = [ExpenseLineInline, EventStaffPaymentInline]
+    inlines = [ExpenseLineInline, EventStaffPaymentInline, EventLogInline]
 
 
 @admin.register(ExpenseLine)
@@ -85,3 +96,34 @@ class EventStaffPaymentAdmin(admin.ModelAdmin):
 class MonthlyHallRentAdmin(admin.ModelAdmin):
     list_display = ("year", "month", "amount", "comment", "updated_at")
     list_filter = ("year",)
+
+
+@admin.register(HallSettings)
+class HallSettingsAdmin(admin.ModelAdmin):
+    list_display = (
+        "default_hold_hours",
+        "hold_expire_to",
+        "max_events_per_day",
+        "max_guests_per_day",
+        "updated_at",
+    )
+
+
+@admin.register(EventLog)
+class EventLogAdmin(admin.ModelAdmin):
+    list_display = ("id", "event", "at", "actor", "message")
+    list_filter = ("at",)
+
+
+@admin.register(AvailabilityShare)
+class AvailabilityShareAdmin(admin.ModelAdmin):
+    list_display = (
+        "token",
+        "date_from",
+        "date_to",
+        "expires_at",
+        "revoked_at",
+        "created_by",
+        "created_at",
+    )
+    list_filter = ("revoked_at",)

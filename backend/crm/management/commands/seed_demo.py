@@ -6,6 +6,8 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 
+from accounts.models import UserProfile
+from accounts.roles import ensure_profile
 from crm.models import (
     Category,
     Client,
@@ -13,6 +15,7 @@ from crm.models import (
     Event,
     EventStaffPayment,
     ExpenseLine,
+    HallSettings,
     MonthlyHallRent,
     StaffRole,
 )
@@ -37,12 +40,16 @@ CATEGORIES = [
 
 
 class Command(BaseCommand):
-    help = "Создаёт admin, справочники и демо-данные (wave 2: сотрудники, аренда, депозиты)."
+    help = (
+        "Создаёт owner admin, demo manager, справочники и демо-данные (wave 3)."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("--username", default="admin")
         parser.add_argument("--password", default="admin123")
-        parser.add_argument("--no-demo", action="store_true", help="Только справочники и admin")
+        parser.add_argument("--manager-username", default="manager")
+        parser.add_argument("--manager-password", default="manager123")
+        parser.add_argument("--no-demo", action="store_true", help="Только справочники и users")
 
     def handle(self, *args, **options):
         User = get_user_model()
@@ -61,8 +68,54 @@ class Command(BaseCommand):
         else:
             self.stdout.write(f"Admin уже есть: {user.username}")
 
+        profile = ensure_profile(user)
+        if profile.role != UserProfile.Role.OWNER:
+            profile.role = UserProfile.Role.OWNER
+            profile.full_name = profile.full_name or "Владелец зала"
+            profile.save(update_fields=["role", "full_name"])
+        elif not profile.full_name:
+            profile.full_name = "Владелец зала"
+            profile.save(update_fields=["full_name"])
+
+        # Migrate any legacy staff/superuser without profile → owner
+        for legacy in User.objects.filter(is_staff=True).exclude(
+            profile__role=UserProfile.Role.OWNER
+        ):
+            p = ensure_profile(legacy)
+            if p.role != UserProfile.Role.OWNER and legacy.username != options["manager_username"]:
+                p.role = UserProfile.Role.OWNER
+                p.save(update_fields=["role"])
+
         token, _ = Token.objects.get_or_create(user=user)
-        self.stdout.write(self.style.WARNING(f"Token: {token.key}"))
+        self.stdout.write(self.style.WARNING(f"Owner Token: {token.key}"))
+
+        mgr, mgr_created = User.objects.get_or_create(
+            username=options["manager_username"],
+            defaults={
+                "is_staff": False,
+                "is_superuser": False,
+                "email": "manager@crmbanket.local",
+            },
+        )
+        if mgr_created:
+            mgr.set_password(options["manager_password"])
+            mgr.save()
+            self.stdout.write(
+                self.style.SUCCESS(f"Создан manager: {mgr.username}")
+            )
+        else:
+            self.stdout.write(f"Manager уже есть: {mgr.username}")
+        UserProfile.objects.update_or_create(
+            user=mgr,
+            defaults={
+                "role": UserProfile.Role.MANAGER,
+                "full_name": "Мария Менеджерова",
+            },
+        )
+        mgr_token, _ = Token.objects.get_or_create(user=mgr)
+        self.stdout.write(self.style.WARNING(f"Manager Token: {mgr_token.key}"))
+
+        HallSettings.get_solo()
 
         for code, name_ru, order in STAFF_ROLES:
             StaffRole.objects.update_or_create(
@@ -73,13 +126,25 @@ class Command(BaseCommand):
             Category.objects.update_or_create(
                 code=code, defaults={"name_ru": name_ru, "kind": kind}
             )
-        self.stdout.write("Справочники StaffRole/Category готовы.")
+        self.stdout.write("Справочники StaffRole/Category/HallSettings готовы.")
 
         if options["no_demo"]:
+            self.stdout.write(
+                f"Логин owner: {options['username']} / {options['password']}"
+            )
+            self.stdout.write(
+                f"Логин manager: {options['manager_username']} / {options['manager_password']}"
+            )
             return
 
         if Event.objects.exists():
             self.stdout.write("Демо уже есть — пропускаю события.")
+            self.stdout.write(
+                f"Логин owner: {options['username']} / {options['password']}"
+            )
+            self.stdout.write(
+                f"Логин manager: {options['manager_username']} / {options['manager_password']}"
+            )
             return
 
         base = timezone.localtime().replace(hour=18, minute=0, second=0, microsecond=0)
@@ -171,6 +236,18 @@ class Command(BaseCommand):
 
         Event.objects.create(
             client=c1,
+            title="Холд пример",
+            starts_at=base + timedelta(days=12),
+            ends_at=base + timedelta(days=12, hours=4),
+            status=Event.Status.HOLD,
+            guests=25,
+            avg_check=Decimal("3500"),
+            revenue_mode=Event.RevenueMode.AVG_CHECK,
+            hold_expires_at=now_local + timedelta(hours=36),
+        )
+
+        Event.objects.create(
+            client=c1,
             title="Отменённый",
             starts_at=base + timedelta(days=5),
             ends_at=base + timedelta(days=5, hours=5),
@@ -195,8 +272,15 @@ class Command(BaseCommand):
         EventStaffPayment.objects.create(
             event=e1, employee=emp_cook, amount=Decimal("40000")
         )
+        # Second day for waiter (staff-days demo)
+        EventStaffPayment.objects.create(
+            event=e2, employee=emp_waiter, amount=Decimal("20000")
+        )
 
         self.stdout.write(self.style.SUCCESS("Демо-данные созданы."))
         self.stdout.write(
-            f"Логин: {options['username']} / {options['password']}"
+            f"Логин owner: {options['username']} / {options['password']}"
+        )
+        self.stdout.write(
+            f"Логин manager: {options['manager_username']} / {options['manager_password']}"
         )

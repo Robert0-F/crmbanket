@@ -24,16 +24,25 @@ python manage.py runserver 127.0.0.1:8001
 
 `seed_demo` creates:
 
-- admin user `admin` / `admin123` (override with `--username` / `--password`)
-- prints API **Token**
-- StaffRole + Category seeds
-- Employees, monthly hall rent, sample clients / events / food expenses / staff payouts / deposits
+- owner `admin` / `admin123` (`role=owner`; override `--username` / `--password`)
+- manager `manager` / `manager123` (`role=manager`; override `--manager-username` / `--manager-password`)
+- prints API **Tokens** for both
+- StaffRole + Category + HallSettings seeds
+- Employees, monthly hall rent, sample clients / events (incl. hold) / expenses / staff payouts / deposits
 
-Only seed dictionaries + admin:
+Only seed dictionaries + users:
 
 ```powershell
 python manage.py seed_demo --no-demo
 ```
+
+Hold expiry (Wave 3):
+
+```powershell
+python manage.py expire_holds
+```
+
+Schedule every 5–15 minutes in production; Docker entrypoint also runs it once on start.
 
 ## Environment variables
 
@@ -55,7 +64,23 @@ Frontend Vite env: `VITE_API_BASE_URL=http://127.0.0.1:8001`
 curl -X POST http://127.0.0.1:8001/api/auth/login/ -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"admin123\"}"
 ```
 
+Login returns `token`, `role` (`owner`|`manager`), and `user` profile.  
 Use header: `Authorization: Token <token>`
+
+## Wave 3 roles / hold / warnings / share
+
+See project store handoff `internal/backend-wave3-handoff.md` for the full FE contract.
+
+| Area | Endpoints |
+| --- | --- |
+| Managers (owner) | `GET/POST /api/users/managers/`, `PATCH .../{id}/`, `POST .../{id}/reset-password/` |
+| Staff days (owner) | `GET /api/reports/staff-days/?from=&to=&role=` |
+| Hall settings | `GET/PATCH /api/hall-settings/` (PATCH owner-only) |
+| Availability share | `POST/GET/DELETE /api/availability-shares/`, public `GET /api/public/availability/{token}/` |
+| Hold | Event `status=hold` + `hold_expires_at`; command `expire_holds` |
+| Warnings | Event write responses include `warnings[{code,message_ru}]`; booked∩booked still 409 |
+
+Manager Token gets **403** on stats, hall-rents, expenses, staff-days, managers admin. Event detail omits P&L fields.
 
 ## Wave 2 finance changes
 
@@ -151,7 +176,7 @@ backend/
 ## Tests
 
 ```powershell
-python manage.py test crm telegram_bot
+python manage.py test crm accounts telegram_bot
 ```
 
 ## Residual risks

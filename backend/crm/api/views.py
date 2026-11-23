@@ -1,29 +1,41 @@
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
 from django.db.models import Prefetch, Q, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.models import UserProfile
+from accounts.permissions import (
+    IsOwner,
+    IsOwnerOrManager,
+    IsOwnerOrReadOnlyManager,
+)
+from accounts.roles import is_owner
 from crm.models import (
+    AvailabilityShare,
     Category,
     Client,
     Employee,
     Event,
     EventStaffPayment,
     ExpenseLine,
+    HallSettings,
     MonthlyHallRent,
     StaffRole,
 )
 from crm.services.events import EventValidationError, cancel_event, confirm_event
 from crm.services.overlap import OverlapError
+from crm.services.staff_days import staff_days_worked
 
 from .serializers import (
+    AvailabilityShareSerializer,
     CalendarEventBriefSerializer,
     CategorySerializer,
     ClientSerializer,
@@ -33,16 +45,19 @@ from .serializers import (
     EventSerializer,
     EventStaffPaymentSerializer,
     ExpenseLineSerializer,
+    HallSettingsSerializer,
+    ManagerUserSerializer,
     MonthlyHallRentSerializer,
+    ResetPasswordSerializer,
     StaffRoleSerializer,
 )
+
+User = get_user_model()
 
 
 def _parse_dt(raw, *, end_of_day=False):
     if not raw:
         return None
-    # Prefer date-only path so end_of_day works for YYYY-MM-DD query params
-    # (some Django versions may also accept date-only in parse_datetime as midnight).
     d = parse_date(raw) if len(str(raw).strip()) <= 10 else None
     if d is not None and "T" not in str(raw) and " " not in str(raw).strip():
         dt = datetime.combine(d, time.max if end_of_day else time.min)
@@ -105,6 +120,11 @@ def _sum_event_money(events):
     return revenue, expenses, staff, expenses_by_kind
 
 
+def _event_serializer_context(request, **extra):
+    ctx = {"request": request, "include_expenses": True, **extra}
+    return ctx
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def health(request):
@@ -114,7 +134,7 @@ def health(request):
 class ClientViewSet(viewsets.ModelViewSet):
     queryset = Client.objects.all()
     serializer_class = ClientSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwnerOrManager]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
@@ -146,7 +166,7 @@ class ClientViewSet(viewsets.ModelViewSet):
 class EmployeeViewSet(viewsets.ModelViewSet):
     queryset = Employee.objects.all()
     serializer_class = EmployeeSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwnerOrReadOnlyManager]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
@@ -168,7 +188,7 @@ class EmployeeViewSet(viewsets.ModelViewSet):
 class MonthlyHallRentViewSet(viewsets.ModelViewSet):
     queryset = MonthlyHallRent.objects.all()
     serializer_class = MonthlyHallRentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwner]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     pagination_class = None
 
@@ -184,7 +204,7 @@ class MonthlyHallRentViewSet(viewsets.ModelViewSet):
 
 
 class EventViewSet(viewsets.ModelViewSet):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwnerOrManager]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
@@ -198,6 +218,7 @@ class EventViewSet(viewsets.ModelViewSet):
                 "staff_payments",
                 queryset=EventStaffPayment.objects.select_related("employee"),
             ),
+            "logs",
         )
         params = self.request.query_params
         if status_f := params.get("status"):
@@ -226,18 +247,50 @@ class EventViewSet(viewsets.ModelViewSet):
             return EventListSerializer
         return EventSerializer
 
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["request"] = self.request
+        return ctx
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        data = serializer.data
+        data["warnings"] = serializer.context.get("warnings") or []
+        return Response(data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        data = serializer.data
+        data["warnings"] = serializer.context.get("warnings") or []
+        return Response(data)
+
     def destroy(self, request, *args, **kwargs):
         event = self.get_object()
         if event.status == Event.Status.DRAFT:
             event.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         cancel_event(event)
-        return Response(EventDetailSerializer(event, context={"include_expenses": True}).data)
+        return Response(
+            EventDetailSerializer(
+                event, context=_event_serializer_context(request)
+            ).data
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         event = cancel_event(self.get_object())
-        return Response(EventDetailSerializer(event, context={"include_expenses": True}).data)
+        return Response(
+            EventDetailSerializer(
+                event, context=_event_serializer_context(request)
+            ).data
+        )
 
     @action(detail=True, methods=["post"])
     def confirm(self, request, pk=None):
@@ -256,10 +309,19 @@ class EventViewSet(viewsets.ModelViewSet):
             if exc.errors:
                 body["errors"] = exc.errors
             return Response(body, status=status.HTTP_400_BAD_REQUEST)
-        return Response(EventDetailSerializer(event, context={"include_expenses": True}).data)
+        return Response(
+            EventDetailSerializer(
+                event, context=_event_serializer_context(request)
+            ).data
+        )
 
     @action(detail=True, methods=["get", "post"], url_path="expenses")
     def expenses(self, request, pk=None):
+        if not is_owner(request.user):
+            return Response(
+                {"detail": "Недостаточно прав."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         event = self.get_object()
         if request.method == "GET":
             lines = event.expense_lines.select_related("staff_role")
@@ -290,28 +352,28 @@ class EventViewSet(viewsets.ModelViewSet):
 class ExpenseLineViewSet(viewsets.ModelViewSet):
     queryset = ExpenseLine.objects.select_related("staff_role", "event")
     serializer_class = ExpenseLineSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwner]
     http_method_names = ["get", "patch", "delete", "head", "options"]
 
 
 class EventStaffPaymentViewSet(viewsets.ModelViewSet):
     queryset = EventStaffPayment.objects.select_related("employee", "event")
     serializer_class = EventStaffPaymentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwnerOrManager]
     http_method_names = ["get", "patch", "delete", "head", "options"]
 
 
 class StaffRoleViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = StaffRole.objects.filter(is_active=True)
     serializer_class = StaffRoleSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwnerOrManager]
     pagination_class = None
 
 
 class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwnerOrManager]
     pagination_class = None
 
     def get_queryset(self):
@@ -323,7 +385,7 @@ class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class CalendarView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwnerOrManager]
 
     def get(self, request):
         raw_from = request.query_params.get("from")
@@ -347,6 +409,7 @@ class CalendarView(APIView):
             .order_by("starts_at")
         )
 
+        settings = HallSettings.get_solo()
         days = []
         cur = start.astimezone(timezone.get_current_timezone()).date()
         end_date = end.astimezone(timezone.get_current_timezone()).date()
@@ -358,11 +421,39 @@ class CalendarView(APIView):
             day_events = [
                 e for e in events if e.starts_at < day_end and e.ends_at > day_start
             ]
-            busy = any(e.status == Event.Status.BOOKED for e in day_events)
+            busy = any(
+                e.status in (Event.Status.BOOKED, Event.Status.HOLD) for e in day_events
+            )
+            non_cancelled = [
+                e for e in day_events if e.status != Event.Status.CANCELLED
+            ]
+            guests_sum = sum((e.guests or 0) for e in non_cancelled)
+            density_warnings = []
+            if len(non_cancelled) > settings.max_events_per_day:
+                density_warnings.append(
+                    {
+                        "code": "density_events",
+                        "message_ru": (
+                            f"Плотность дня: {len(non_cancelled)} событий "
+                            f"(порог {settings.max_events_per_day})."
+                        ),
+                    }
+                )
+            if guests_sum > settings.max_guests_per_day:
+                density_warnings.append(
+                    {
+                        "code": "density_guests",
+                        "message_ru": (
+                            f"Плотность дня: {guests_sum} гостей "
+                            f"(порог {settings.max_guests_per_day})."
+                        ),
+                    }
+                )
             days.append(
                 {
                     "date": cur.isoformat(),
                     "busy": busy,
+                    "warnings": density_warnings,
                     "events": CalendarEventBriefSerializer(day_events, many=True).data,
                 }
             )
@@ -373,14 +464,10 @@ class CalendarView(APIView):
 
 class StatsSummaryView(APIView):
     """
-    Stats for period by event.starts_at.
-
-    Top-level totals: booked events + overlapping monthly hall rent.
-    `forecast`: theory profit from bookings (same booked set; +drafts if include_drafts).
-    `realized` / `upcoming`: split relative to now (past vs future starts_at).
+    Stats for period by event.starts_at. Owner-only (Wave 3).
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsOwner]
 
     def get(self, request):
         raw_from = request.query_params.get("from")
@@ -420,7 +507,7 @@ class StatsSummaryView(APIView):
         if include_drafts:
             forecast_events = list(
                 base.filter(
-                    status__in=[Event.Status.BOOKED, Event.Status.DRAFT]
+                    status__in=[Event.Status.BOOKED, Event.Status.DRAFT, Event.Status.HOLD]
                 ).prefetch_related("expense_lines", "staff_payments")
             )
 
@@ -438,22 +525,9 @@ class StatsSummaryView(APIView):
         past_booked = [e for e in booked if e.starts_at <= now_aware]
         future_booked = [e for e in booked if e.starts_at > now_aware]
         r_rev, r_exp, r_staff, _ = _sum_event_money(past_booked)
-        # Hall rent for realized: months that already started overlapping period∩(-∞, now]
         realized_end = min(end, now_aware)
-        realized_hall = (
-            _hall_rent_total(start, realized_end) if start <= realized_end else Decimal("0")
-        )
         u_rev, u_exp, u_staff, _ = _sum_event_money(future_booked)
-        upcoming_start = max(start, now_aware)
-        upcoming_hall = (
-            _hall_rent_total(upcoming_start, end) if upcoming_start <= end else Decimal("0")
-        )
-        # Avoid double-counting same month in both splits: upcoming_hall = total - realized
-        # months already counted in realized stay there; for overlapping current month,
-        # assign full month to realized if month has begun. Simple approach above may
-        # double-count current month. Prefer: upcoming_hall = hall_rent_total - realized_hall
-        # only when periods don't share months incorrectly.
-        # Use exclusive month assignment instead:
+
         past_months = set(_months_overlapping(start, realized_end)) if start <= realized_end else set()
         all_months = set(_months_overlapping(start, end))
         future_months = all_months - past_months
@@ -486,8 +560,8 @@ class StatsSummaryView(APIView):
                 },
                 "events_booked": base.filter(status=Event.Status.BOOKED).count(),
                 "events_draft": base.filter(status=Event.Status.DRAFT).count(),
+                "events_hold": base.filter(status=Event.Status.HOLD).count(),
                 "events_cancelled": base.filter(status=Event.Status.CANCELLED).count(),
-                # Booked events in period + hall rent for overlapping months
                 "revenue_total": revenue_total,
                 "expenses_total": expenses_total,
                 "staff_payments_total": staff_total,
@@ -500,7 +574,7 @@ class StatsSummaryView(APIView):
                         "(сумма существующих бронирований, не ML)."
                     ),
                     "statuses_included": (
-                        ["booked", "draft"] if include_drafts else ["booked"]
+                        ["booked", "draft", "hold"] if include_drafts else ["booked"]
                     ),
                     "events_count": len(forecast_events),
                     "expected_revenue": f_rev,
@@ -528,5 +602,215 @@ class StatsSummaryView(APIView):
                     "theory_net_profit": u_rev - u_exp - u_staff - upcoming_hall,
                 },
                 **({"include_drafts": True} if include_drafts else {}),
+            }
+        )
+
+
+class ManagerUserViewSet(viewsets.ViewSet):
+    """Owner-only: list/create/patch managers + reset password."""
+
+    permission_classes = [IsOwner]
+    pagination_class = None
+
+    def _managers_qs(self):
+        return (
+            User.objects.filter(profile__role=UserProfile.Role.MANAGER)
+            .select_related("profile")
+            .order_by("username")
+        )
+
+    def list(self, request):
+        ser = ManagerUserSerializer(self._managers_qs(), many=True)
+        return Response(ser.data)
+
+    def create(self, request):
+        ser = ManagerUserSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        user = ser.save()
+        return Response(ManagerUserSerializer(user).data, status=status.HTTP_201_CREATED)
+
+    def partial_update(self, request, pk=None):
+        try:
+            user = self._managers_qs().get(pk=pk)
+        except User.DoesNotExist:
+            return Response({"detail": "Не найдено."}, status=status.HTTP_404_NOT_FOUND)
+        ser = ManagerUserSerializer(user, data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        # Disallow role escalation via this endpoint
+        if "role" in request.data:
+            return Response(
+                {"detail": "Смена роли через этот API запрещена."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        user = ser.save()
+        return Response(ManagerUserSerializer(user).data)
+
+    @action(detail=True, methods=["post"], url_path="reset-password")
+    def reset_password(self, request, pk=None):
+        try:
+            user = self._managers_qs().get(pk=pk)
+        except User.DoesNotExist:
+            return Response({"detail": "Не найдено."}, status=status.HTTP_404_NOT_FOUND)
+        ser = ResetPasswordSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        user.set_password(ser.validated_data["password"])
+        user.save()
+        from rest_framework.authtoken.models import Token
+
+        Token.objects.filter(user=user).delete()
+        return Response({"ok": True})
+
+
+class StaffDaysReportView(APIView):
+    permission_classes = [IsOwner]
+
+    def get(self, request):
+        raw_from = request.query_params.get("from")
+        raw_to = request.query_params.get("to")
+        if not raw_from or not raw_to:
+            return Response(
+                {"detail": "Укажите параметры from и to."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        date_from = parse_date(raw_from)
+        date_to = parse_date(raw_to)
+        if date_from is None or date_to is None:
+            return Response(
+                {"detail": "Некорректный формат from/to (ожидается YYYY-MM-DD)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if date_to < date_from:
+            return Response(
+                {"detail": "Параметр to не может быть раньше from."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        role = request.query_params.get("role") or None
+        active_raw = request.query_params.get("is_active")
+        is_active = None
+        if active_raw is not None and active_raw != "":
+            is_active = str(active_raw).lower() in ("1", "true", "yes")
+        rows = staff_days_worked(
+            date_from=date_from,
+            date_to=date_to,
+            role=role,
+            is_active=is_active,
+        )
+        return Response(rows)
+
+
+class HallSettingsView(APIView):
+    """GET: owner+manager (effective values). PATCH: owner only."""
+
+    def get_permissions(self):
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            return [IsOwnerOrManager()]
+        return [IsOwner()]
+
+    def get(self, request):
+        settings = HallSettings.get_solo()
+        return Response(HallSettingsSerializer(settings).data)
+
+    def patch(self, request):
+        settings = HallSettings.get_solo()
+        ser = HallSettingsSerializer(settings, data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        return Response(ser.data)
+
+
+class AvailabilityShareViewSet(viewsets.ModelViewSet):
+    serializer_class = AvailabilityShareSerializer
+    permission_classes = [IsOwnerOrManager]
+    http_method_names = ["get", "post", "delete", "head", "options"]
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = AvailabilityShare.objects.select_related("created_by").all()
+        if not is_owner(self.request.user):
+            qs = qs.filter(created_by=self.request.user)
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.save()
+
+    def destroy(self, request, *args, **kwargs):
+        share = self.get_object()
+        # Soft revoke
+        if share.revoked_at is None:
+            share.revoked_at = timezone.now()
+            share.save(update_fields=["revoked_at"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=["post"], url_path="revoke-all", permission_classes=[IsOwner])
+    def revoke_all(self, request):
+        now = timezone.now()
+        updated = AvailabilityShare.objects.filter(revoked_at__isnull=True).update(
+            revoked_at=now
+        )
+        return Response({"revoked": updated})
+
+
+class PublicAvailabilityView(APIView):
+    """Public free/busy by token — no auth. busy = booked|hold."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request, token):
+        try:
+            share = AvailabilityShare.objects.get(token=token)
+        except AvailabilityShare.DoesNotExist:
+            return Response({"detail": "Не найдено."}, status=status.HTTP_404_NOT_FOUND)
+
+        if share.revoked_at is not None:
+            return Response(
+                {"detail": "Ссылка отозвана.", "code": "revoked"},
+                status=status.HTTP_410_GONE,
+            )
+        if timezone.now() >= share.expires_at:
+            return Response(
+                {"detail": "Ссылка истекла.", "code": "expired"},
+                status=status.HTTP_410_GONE,
+            )
+
+        if share.password_hash:
+            pwd = request.query_params.get("password") or request.headers.get(
+                "X-Share-Password", ""
+            )
+            if not share.check_password(pwd):
+                return Response(
+                    {"detail": "Неверный пароль.", "code": "bad_password"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        tz = timezone.get_current_timezone()
+        cur = share.date_from
+        end = share.date_to
+        day_start = timezone.make_aware(datetime.combine(cur, time.min), tz)
+        day_end_bound = timezone.make_aware(
+            datetime.combine(end, time.min), tz
+        ) + timedelta(days=1)
+        events = list(
+            Event.objects.filter(
+                starts_at__lt=day_end_bound,
+                ends_at__gt=day_start,
+                status__in=[Event.Status.BOOKED, Event.Status.HOLD],
+            ).only("starts_at", "ends_at", "status")
+        )
+
+        days = []
+        while cur <= end:
+            ds = timezone.make_aware(datetime.combine(cur, time.min), tz)
+            de = ds + timedelta(days=1)
+            busy = any(e.starts_at < de and e.ends_at > ds for e in events)
+            days.append({"date": cur.isoformat(), "busy": busy})
+            cur += timedelta(days=1)
+
+        return Response(
+            {
+                "from": share.date_from.isoformat(),
+                "to": share.date_to.isoformat(),
+                "expires_at": share.expires_at.isoformat(),
+                "days": days,
             }
         )

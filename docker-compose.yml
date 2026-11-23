@@ -1,6 +1,11 @@
 # CRMBanket — one public entry on host port 18081 (SPA + /api proxy).
 # Optional backend debug port: 18082.
 # Do not use 8000 / 5173 / 80 / 3000 on the host.
+#
+# Wave 3 hold expiry: entrypoint runs `expire_holds` on start.
+# For ongoing expiry without an external cron, add a sidecar or host Task Scheduler:
+#   docker compose exec backend python manage.py expire_holds
+# Recommended interval: every 5–15 minutes.
 
 services:
   backend:
