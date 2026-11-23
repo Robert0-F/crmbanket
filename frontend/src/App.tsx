@@ -18,6 +18,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/public/free-dates/:token" element={<PublicAvailabilityPage />} />
       <Route path="/public/availability/:token" element={<PublicAvailabilityPage />} />
 
       <Route element={<ProtectedRoute />}>
