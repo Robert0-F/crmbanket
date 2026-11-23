@@ -54,6 +54,7 @@ export interface UserBrief {
   username: string
   role: UserRole
   full_name?: string | null
+  is_active?: boolean
 }
 
 export interface LoginResponse {

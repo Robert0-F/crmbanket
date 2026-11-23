@@ -9,7 +9,8 @@ interface ShareLinkDialogProps {
 }
 
 function publicPath(token: string): string {
-  return `${window.location.origin}/public/availability/${token}`
+  // FE page (handoff); API fetch stays on /api/public/availability/{token}/
+  return `${window.location.origin}/public/free-dates/${token}`
 }
 
 export function ShareLinkDialog({ month, open, onClose }: ShareLinkDialogProps) {

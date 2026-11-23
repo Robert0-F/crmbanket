@@ -1,16 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, ApiError, type Client, type Event } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import { EmptyState } from '../components/EmptyState'
 import {
   STATUS_LABEL,
   formatDateTimeRange,
   formatMoney,
   formatPhone,
+  statusChipClass,
 } from '../utils/format'
 
 export function ClientDetailPage() {
   const { id } = useParams()
+  const { isOwner } = useAuth()
   const clientId = Number(id)
   const [client, setClient] = useState<Client | null>(null)
   const [events, setEvents] = useState<Event[]>([])
@@ -109,12 +112,14 @@ export function ClientDetailPage() {
                   </div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div className={`chip${ev.status === 'cancelled' ? ' chip-cancelled' : ' chip-brand'}`}>
+                  <div className={statusChipClass(ev.status)}>
                     {STATUS_LABEL[ev.status]}
                   </div>
-                  <div className="tabular" style={{ marginTop: 4, fontSize: 'var(--text-sm)' }}>
-                    {formatMoney(ev.revenue)}
-                  </div>
+                  {isOwner && ev.revenue != null ? (
+                    <div className="tabular" style={{ marginTop: 4, fontSize: 'var(--text-sm)' }}>
+                      {formatMoney(ev.revenue)}
+                    </div>
+                  ) : null}
                 </div>
               </Link>
             ))}

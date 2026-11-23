@@ -28,7 +28,7 @@ Login `POST /api/auth/login/` returns `role` (`owner` | `manager`) + `user`. The
 | `/staff-days` | Unique work-days report | owner |
 | `/managers` | Create / deactivate / reset password; hold & density settings | owner |
 | `/more` | Manager profile, share link, logout | manager |
-| `/public/availability/:token` | Public free/busy month (no app chrome, no PII) | public |
+| `/public/free-dates/:token` | Public free/busy month (no app chrome, no PII) | public |
 
 ## Setup
 
@@ -59,9 +59,16 @@ python manage.py seed_demo
 python manage.py runserver 127.0.0.1:18082
 ```
 
-Docker LAN stack: frontend via `:18081`. Demo owner: **admin** / **admin123** (until Wave 3 seed adds managers).
+Docker LAN stack: frontend via `:18081`.
 
-Until Wave 3 API lands, screens degrade gracefully (empty states / info banners on 404).
+Demo after `seed_demo`:
+
+| Role | Login | Password |
+| --- | --- | --- |
+| Owner | `admin` | `admin123` |
+| Manager | `manager` | `manager123` |
+
+Missing Wave 3 endpoints still degrade to empty states / info banners.
 
 ## Build
 
@@ -72,7 +79,7 @@ npm run preview
 
 ## API alignment (Wave 3)
 
-See plan `docs/wave3-build-plan.md` and handoff `internal/backend-wave3-handoff.md` when published.
+See plan `docs/wave3-build-plan.md` and `internal/backend-wave3-handoff.md`.
 
 | Area | Contract |
 | --- | --- |
