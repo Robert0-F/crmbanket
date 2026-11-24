@@ -266,15 +266,16 @@ class Command(BaseCommand):
             comment="Срочный ремонт света",
         )
 
+        # Per working day: waiter ~4000, cook ~5500
         EventStaffPayment.objects.create(
-            event=e1, employee=emp_waiter, amount=Decimal("30000")
+            event=e1, employee=emp_waiter, amount=Decimal("4000")
         )
         EventStaffPayment.objects.create(
-            event=e1, employee=emp_cook, amount=Decimal("40000")
+            event=e1, employee=emp_cook, amount=Decimal("5500")
         )
         # Second day for waiter (staff-days demo)
         EventStaffPayment.objects.create(
-            event=e2, employee=emp_waiter, amount=Decimal("20000")
+            event=e2, employee=emp_waiter, amount=Decimal("4000")
         )
 
         self.stdout.write(self.style.SUCCESS("Демо-данные созданы."))

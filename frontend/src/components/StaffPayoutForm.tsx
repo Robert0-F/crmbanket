@@ -1,7 +1,14 @@
 import { useMemo, useState } from 'react'
-import type { Employee, EventStaffPayment, EventStaffPaymentWrite } from '../api/types'
+import type { Employee, EmployeeRole, EventStaffPayment, EventStaffPaymentWrite } from '../api/types'
 import { EMPLOYEE_ROLE_LABEL, formatMoney } from '../utils/format'
 import { MoneyInput } from './MoneyInput'
+
+/** Typical pay per working day (₽) — used as UI default when adding a payout. */
+const DAY_RATE: Record<EmployeeRole, number> = {
+  waiter: 4000,
+  cook: 5500,
+  manager: 6500,
+}
 
 interface StaffPayoutFormProps {
   payouts: EventStaffPayment[]
@@ -197,7 +204,14 @@ export function StaffPayoutForm({
           <select
             id="payout-emp"
             value={employeeId}
-            onChange={(e) => setEmployeeId(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value
+              setEmployeeId(next)
+              const emp = employees.find((x) => String(x.id) === next)
+              if (emp && (!amount || amount === '0')) {
+                setAmount(String(DAY_RATE[emp.role] ?? 4000))
+              }
+            }}
             disabled={employees.length === 0}
           >
             <option value="">
@@ -211,10 +225,13 @@ export function StaffPayoutForm({
           </select>
         </div>
         <div className="field">
-          <label htmlFor="payout-amount">Сумма</label>
+          <label htmlFor="payout-amount">Сумма за день</label>
           <MoneyInput id="payout-amount" value={amount} onChange={setAmount} />
         </div>
       </div>
+      <p style={{ margin: '8px 0 0', fontSize: 'var(--text-xs)', color: 'var(--color-ink-muted)' }}>
+        Ориентир: официант ~4000 ₽/день, повар ~5500 ₽/день, менеджер ~6500 ₽/день
+      </p>
       <button
         type="button"
         className="btn btn-ghost"
