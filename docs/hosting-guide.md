@@ -14,7 +14,9 @@
 - VPS / сервер с Docker + Docker Compose
 - Домен (или поддомен), DNS A-запись на `<SERVER_IP>`
 - Доступ по SSH
-- Репозиторий: `https://origin.cursor.com/robertprog/crmbanket.git` (private Origin)
+- Репозиторий (на выбор):
+  - **GitHub (удобно на VPS):** `https://github.com/Robert0-F/crmbanket.git` (private)
+  - **Origin:** `https://origin.cursor.com/robertprog/crmbanket.git` (private)
 
 ---
 
@@ -40,12 +42,17 @@ nslookup demo.example.com
 ssh user@<SERVER_IP>
 sudo mkdir -p /opt/crmbanket && sudo chown "$USER" /opt/crmbanket
 cd /opt/crmbanket
-git clone https://origin.cursor.com/robertprog/crmbanket.git .
-# при запросе логина — учётные данные Cursor / Origin
-git checkout cursor/staff-pay-hosting-33ef   # или актуальная ветка с демо
-```
 
-Если Origin HTTPS-auth неудобен на сервере — клонируйте с машины, где уже есть `origin` CLI, и залейте архивом / rsync; либо настройте deploy key / token по доке Origin.
+# Вариант A — GitHub (рекомендуется для сервера)
+git clone https://github.com/Robert0-F/crmbanket.git .
+# deploy key / PAT с правом repo (не коммитьте токен)
+
+# Вариант B — Origin
+# git clone https://origin.cursor.com/robertprog/crmbanket.git .
+# учётные данные Cursor / Origin, либо rsync с ПК где есть origin CLI
+
+git checkout main   # или cursor/staff-pay-hosting-33ef
+```
 
 ---
 
