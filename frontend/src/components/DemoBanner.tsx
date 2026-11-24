@@ -10,7 +10,7 @@ export function DemoBanner() {
       <div className={`demo-banner${mode === 'showcase' ? ' demo-banner-showcase' : ' demo-banner-sandbox'}`}>
         <span className="demo-banner-text">{banner}</span>
         {mode === 'showcase' ? (
-          <button type="button" className="btn btn-compact demo-banner-cta" onClick={openCta}>
+          <button type="button" className="btn btn-compact demo-banner-cta" onClick={() => openCta()}>
             {ctaLabel}
           </button>
         ) : null}

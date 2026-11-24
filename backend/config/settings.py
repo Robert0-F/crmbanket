@@ -136,7 +136,7 @@ TELEGRAM_WEBHOOK_URL = env("TELEGRAM_WEBHOOK_URL", default="")
 DEMO_SHOWCASE_ENABLED = env("DEMO_SHOWCASE_ENABLED")
 DEMO_CONTACT_URL = env("DEMO_CONTACT_URL", default="")
 DEMO_CONTACT_LABEL = env(
-    "DEMO_CONTACT_LABEL", default="Запросить свою копию"
+    "DEMO_CONTACT_LABEL", default="Запросить персональный ключ"
 )
 DEMO_SANDBOX_SECRET = env("DEMO_SANDBOX_SECRET", default="")
 DEMO_SANDBOX_TTL_HOURS = env("DEMO_SANDBOX_TTL_HOURS")

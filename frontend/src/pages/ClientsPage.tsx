@@ -37,6 +37,10 @@ export function ClientsPage() {
 
   async function onCreate(e: FormEvent) {
     e.preventDefault()
+    if (readonly) {
+      openCta('save')
+      return
+    }
     setError(null)
     try {
       await api.createClient({
@@ -60,15 +64,9 @@ export function ClientsPage() {
         <h1 className="page-title" style={{ margin: 0 }}>
           Клиенты
         </h1>
-        {readonly ? (
-          <button type="button" className="btn btn-primary" onClick={openCta}>
-            Запросить свою копию
-          </button>
-        ) : (
-          <button type="button" className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Скрыть' : '+ Клиент'}
-          </button>
-        )}
+        <button type="button" className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
+          {showForm ? 'Скрыть' : '+ Клиент'}
+        </button>
       </div>
 
       <form

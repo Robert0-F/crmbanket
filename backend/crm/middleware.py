@@ -101,7 +101,7 @@ class DemoReadonlyMiddleware(MiddlewareMixin):
             return None
         return JsonResponse(
             {
-                "detail": "Демо-витрина только для просмотра.",
+                "detail": "Запись на демо-витрине отключена. Запросите у Роберта персональный ключ или ссылку.",
                 "code": "demo_readonly",
             },
             status=403,

@@ -1,36 +1,46 @@
 import { useDemo } from '../auth/DemoContext'
 
 export function DemoCtaModal() {
-  const { ctaOpen, closeCta, ctaLabel, ctaUrl } = useDemo()
+  const { ctaOpen, closeCta, ctaLabel, ctaUrl, ctaReason } = useDemo()
   if (!ctaOpen) return null
 
+  const isSave = ctaReason === 'save'
+
   return (
-    <div className="modal-backdrop" role="presentation" onClick={closeCta}>
+    <div
+      className="demo-cta-fullscreen"
+      role="presentation"
+      onClick={closeCta}
+    >
       <div
-        className="modal-card"
+        className="demo-cta-panel"
         role="dialog"
         aria-modal="true"
         aria-labelledby="demo-cta-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id="demo-cta-title">Хотите свою копию CRMBanket?</h2>
+        <p className="demo-cta-brand">CRMBanket</p>
+        <h2 id="demo-cta-title">
+          {isSave ? 'Сохранение доступно по персональному ключу' : 'Хотите свою копию CRMBanket?'}
+        </h2>
         <p>
-          Это демонстрационная витрина — данные примерные, изменения отключены. Ваш зал ставим
-          отдельно (Docker в локальной сети): календарь, холды, финансы и кабинет менеджера.
+          {isSave
+            ? 'Форма заполнена — отлично. Чтобы реально сохранить событие и протестировать запись, запросите у компании (Роберт / CRMBanket) персональный ключ или ссылку доступа.'
+            : 'Это демонстрационная витрина CRMBanket: календарь и отчёты можно листать, формы — заполнять. Запись в базу на витрине отключена. Для полного теста попросите у Роберта персональный ключ или ссылку.'}
         </p>
-        <div className="row" style={{ gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
+        <div className="demo-cta-actions">
           {ctaUrl ? (
             <a className="btn btn-primary" href={ctaUrl} target="_blank" rel="noreferrer">
               {ctaLabel}
             </a>
           ) : (
             <p className="demo-cta-fallback">
-              Напишите Роберту и запросите установку или временную песочницу — ссылку пришлём в
-              WhatsApp / Telegram.
+              Напишите Роберту (CRMBanket) в WhatsApp / Telegram и попросите персональный ключ или
+              ссылку на песочницу — пришлём отдельно, без пароля на общей витрине.
             </p>
           )}
           <button type="button" className="btn btn-ghost" onClick={closeCta}>
-            Закрыть
+            Продолжить просмотр
           </button>
         </div>
       </div>

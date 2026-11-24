@@ -110,19 +110,18 @@ export function CalendarPage() {
         </div>
       ) : (
         <div className="manager-calendar-cta row">
-          {readonly ? (
-            <button type="button" className="btn btn-primary" onClick={openCta}>
-              Запросить свою копию
-            </button>
-          ) : (
-            <Link
-              className="btn btn-primary"
-              to={`/events/new?date=${format(selected ?? startOfToday(), 'yyyy-MM-dd')}`}
-            >
-              Создать
-            </Link>
-          )}
+          <Link
+            className="btn btn-primary"
+            to={`/events/new?date=${format(selected ?? startOfToday(), 'yyyy-MM-dd')}`}
+          >
+            Создать
+          </Link>
           {!readonly ? shareButton : null}
+          {readonly ? (
+            <button type="button" className="btn btn-ghost" onClick={() => openCta()}>
+              Запросить ключ
+            </button>
+          ) : null}
         </div>
       )}
 

@@ -28,19 +28,17 @@ export function MorePage() {
 
       <section className="panel stack">
         <h2 style={{ margin: 0, fontSize: 'var(--text-lg)', fontWeight: 500 }}>Быстрые действия</h2>
+        <Link className="btn btn-primary" to={`/events/new?date=${format(startOfToday(), 'yyyy-MM-dd')}`}>
+          Создать событие
+        </Link>
         {readonly ? (
-          <button type="button" className="btn btn-primary" onClick={openCta}>
-            Запросить свою копию
+          <button type="button" className="btn btn-ghost" onClick={() => openCta()}>
+            Запросить персональный ключ
           </button>
         ) : (
-          <>
-            <button type="button" className="btn btn-ghost" onClick={() => setShareOpen(true)}>
-              Ссылка на свободные даты
-            </button>
-            <Link className="btn btn-ghost" to={`/events/new?date=${format(startOfToday(), 'yyyy-MM-dd')}`}>
-              Создать событие
-            </Link>
-          </>
+          <button type="button" className="btn btn-ghost" onClick={() => setShareOpen(true)}>
+            Ссылка на свободные даты
+          </button>
         )}
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--color-ink-muted)' }}>
           Месяц ссылки: {format(month, 'LLLL yyyy')} (

@@ -15,7 +15,8 @@ export function ProtectedRoute() {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    // Public sales entry: bootstrap showcase session instead of password form.
+    return <Navigate to="/demo" replace state={{ from: location.pathname }} />
   }
 
   if (isManager && isOwnerOnlyPath(location.pathname)) {

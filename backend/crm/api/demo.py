@@ -69,14 +69,16 @@ class DemoSessionView(APIView):
         user, token = ensure_demo_viewer()
         profile = user_public_dict(user)
         contact = getattr(settings, "DEMO_CONTACT_URL", "") or ""
-        contact_label = getattr(settings, "DEMO_CONTACT_LABEL", "") or "Запросить свою копию"
+        contact_label = (
+            getattr(settings, "DEMO_CONTACT_LABEL", "") or "Запросить персональный ключ"
+        )
         return Response(
             {
                 "token": token.key,
                 "role": profile["role"],
                 "user": profile,
                 "readonly": True,
-                "banner": "Демо-витрина CRMBanket · только просмотр",
+                "banner": "Демо-витрина CRMBanket · можно смотреть и пробовать формы",
                 "cta_label": contact_label,
                 "cta_url": contact,
                 "mode": "showcase",

@@ -55,7 +55,6 @@ class Command(BaseCommand):
         parser.add_argument("--manager-password", default="manager123")
 
     def handle(self, *args, **options):
-        # Base users + catalogs (owner/manager/roles/categories)
         call_command(
             "seed_demo",
             username=options["username"],
@@ -74,12 +73,21 @@ class Command(BaseCommand):
             self._print_creds(options)
             return
         elif Event.objects.exists():
-            # Old thin seed_demo data — replace with showcase
             self.stdout.write("Найдены старые демо-события — заменяю витриной.")
             self._clear_transactional()
 
-        self._seed_showcase()
-        self.stdout.write(self.style.SUCCESS("Витрина Nov/Dec 2026 готова."))
+        counts = self._seed_showcase()
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"Витрина Nov/Dec 2026 готова: "
+                f"{counts['events']} событий "
+                f"(Nov {counts['nov']} / Dec {counts['dec']}), "
+                f"{counts['clients']} клиентов, "
+                f"{counts['employees']} сотрудников, "
+                f"{counts['expenses']} расходов, "
+                f"{counts['staff_payments']} выплат персоналу."
+            )
+        )
         self._print_creds(options)
 
     def _print_creds(self, options):
@@ -114,10 +122,12 @@ class Command(BaseCommand):
         manager = User.objects.filter(username="manager").first()
         HallSettings.get_solo()
 
-        wedding = Category.objects.get(code="wedding")
-        birthday = Category.objects.get(code="birthday")
-        corp = Category.objects.get(code="corporate")
-        other = Category.objects.get(code="other_event")
+        cats = {
+            "wedding": Category.objects.get(code="wedding"),
+            "birthday": Category.objects.get(code="birthday"),
+            "corp": Category.objects.get(code="corporate"),
+            "other": Category.objects.get(code="other_event"),
+        }
 
         employees = {
             "anna": Employee.objects.create(
@@ -126,16 +136,27 @@ class Command(BaseCommand):
             "daria": Employee.objects.create(
                 name="Дарья Крылова", role=Employee.Role.WAITER, phone="+79031110002"
             ),
+            "pavel": Employee.objects.create(
+                name="Павел Еремин", role=Employee.Role.WAITER, phone="+79031110006"
+            ),
             "igor": Employee.objects.create(
                 name="Игорь Белов", role=Employee.Role.COOK, phone="+79031110003"
             ),
             "marina": Employee.objects.create(
                 name="Марина Орлова", role=Employee.Role.COOK, phone="+79031110004"
             ),
+            "sergey": Employee.objects.create(
+                name="Сергей Кулагин", role=Employee.Role.COOK, phone="+79031110007"
+            ),
             "olga": Employee.objects.create(
                 name="Ольга Менеджерова",
                 role=Employee.Role.MANAGER,
                 phone="+79031110005",
+            ),
+            "elena": Employee.objects.create(
+                name="Елена Тихонова",
+                role=Employee.Role.MANAGER,
+                phone="+79031110008",
             ),
         }
 
@@ -147,11 +168,11 @@ class Command(BaseCommand):
         MonthlyHallRent.objects.update_or_create(
             year=2026,
             month=12,
-            defaults={"amount": Decimal("145000"), "comment": "Аренда зала · декабрь"},
+            defaults={"amount": Decimal("155000"), "comment": "Аренда зала · декабрь (+НГ)"},
         )
 
         clients_spec = [
-            ("Алексей Морозов", "+79032001001", "VIP, любит тихие банкеты"),
+            ("Алексей Морозов", "+79032001001", "VIP"),
             ("Елена Кузнецова", "+79032001002", ""),
             ("ООО Северный Ветер", "+79032001003", "Корпоративы"),
             ("Ирина Васильева", "+79032001004", ""),
@@ -169,449 +190,254 @@ class Command(BaseCommand):
             ("ООО Квант", "+79032001016", ""),
             ("Татьяна Ершова", "+79032001017", ""),
             ("Кирилл Панов", "+79032001018", ""),
+            ("ООО Меридиан", "+79032001019", "НГ банкет"),
+            ("Оксана Шилова", "+79032001020", ""),
+            ("Игорь Лапин", "+79032001021", ""),
+            ("ООО Вектор+", "+79032001022", ""),
+            ("Анна Котова", "+79032001023", ""),
+            ("Максим Рябов", "+79032001024", ""),
+            ("ООО Сириус", "+79032001025", ""),
+            ("Вера Новикова", "+79032001026", ""),
+            ("Артём Соловьёв", "+79032001027", ""),
+            ("ООО Панорама", "+79032001028", ""),
         ]
-        clients = []
-        for name, phone, notes in clients_spec:
-            clients.append(Client.objects.create(full_name=name, phone=phone, notes=notes))
+        clients = [
+            Client.objects.create(full_name=name, phone=phone, notes=notes)
+            for name, phone, notes in clients_spec
+        ]
 
-        def mk_event(
-            *,
-            client,
+        K = ExpenseLine.Kind
+        S = Event.Status
+        RM = Event.RevenueMode
+        SRC = Event.Source
+
+        def pack(*pairs):
+            return list(pairs)
+
+        def exps(*rows):
+            return list(rows)
+
+        # Compact event table: (client_idx, title, y,m,d, sh,eh, status, cat,
+        # guests, revenue_mode, money, deposit, paid, fully, hold_y/m/d/h|None,
+        # source_mgr, notes, expenses, staff)
+        # money = avg_check OR banquet_total depending on revenue_mode
+        specs = [
+            # ——— November (past + weekends packed) ———
+            (0, "День рождения · Морозов", 2026, 11, 1, 17, 23, S.BOOKED, "birthday", 50, RM.AVG_CHECK, "3200", "40000", "160000", True, None, False, "",
+             exps((K.FOOD_MEAT, 38000, ""), (K.FOOD_SWEET, 12000, "Торт"), (K.FOOD_OTHER, 8000, "Напитки")),
+             pack(("anna", 18000), ("igor", 22000), ("olga", 10000))),
+            (1, "Юбилей 50 лет", 2026, 11, 5, 18, 23, S.BOOKED, "birthday", 70, RM.BANQUET_TOTAL, "280000", "80000", "280000", True, None, False, "",
+             exps((K.FOOD_MEAT, 65000, ""), (K.FOOD_FRUIT, 15000, ""), (K.FOOD_VEG, 9000, "")),
+             pack(("anna", 25000), ("daria", 20000), ("igor", 30000), ("olga", 15000))),
+            (2, "Корпоратив · Северный Ветер", 2026, 11, 7, 16, 22, S.BOOKED, "corp", 100, RM.BANQUET_TOTAL, "420000", "120000", "420000", True, None, True, "",
+             exps((K.FOOD_MEAT, 90000, ""), (K.FOOD_OTHER, 25000, "Напитки"), (K.UNEXPECTED, 8000, "Доп. свет")),
+             pack(("anna", 28000), ("daria", 28000), ("igor", 35000), ("marina", 30000), ("olga", 20000))),
+            (3, "Свадьба Васильевых", 2026, 11, 8, 15, 23, S.BOOKED, "wedding", 150, RM.BANQUET_TOTAL, "720000", "200000", "720000", True, None, False, "",
+             exps((K.FOOD_MEAT, 140000, ""), (K.FOOD_SWEET, 45000, "Свадебный торт"), (K.FOOD_FRUIT, 20000, ""), (K.FOOD_GRAINS, 12000, ""), (K.FOOD_OTHER, 35000, "Декор")),
+             pack(("anna", 35000), ("daria", 35000), ("pavel", 30000), ("igor", 45000), ("marina", 40000), ("olga", 25000))),
+            (20, "Банкет · Лапин", 2026, 11, 8, 12, 15, S.BOOKED, "other", 40, RM.AVG_CHECK, "3500", "20000", "140000", True, None, False, "Дневной слот до свадьбы",
+             exps((K.FOOD_MEAT, 28000, "")),
+             pack(("pavel", 12000), ("sergey", 15000))),
+            (4, "Бизнес-ужин", 2026, 11, 12, 19, 23, S.BOOKED, "other", 28, RM.AVG_CHECK, "5500", "30000", "154000", True, None, False, "",
+             exps((K.FOOD_MEAT, 42000, ""), (K.FOOD_OTHER, 10000, "Вино")),
+             pack(("anna", 15000), ("igor", 18000))),
+            (5, "Отменённый корпоратив", 2026, 11, 14, 18, 23, S.CANCELLED, "corp", 60, RM.BANQUET_TOTAL, "300000", None, None, False, None, False, "Клиент перенёс на январь",
+             None, None),
+            (6, "День рождения · Фёдорова", 2026, 11, 15, 17, 22, S.BOOKED, "birthday", 60, RM.AVG_CHECK, "3800", "35000", "228000", True, None, False, "",
+             exps((K.FOOD_MEAT, 28000, ""), (K.FOOD_SWEET, 9000, ""), (K.FOOD_FRUIT, 7000, "")),
+             pack(("daria", 16000), ("marina", 20000), ("elena", 12000))),
+            (23, "Свадьба · Рябов", 2026, 11, 15, 12, 16, S.BOOKED, "wedding", 50, RM.BANQUET_TOTAL, "260000", "70000", "260000", True, None, True, "Дневная церемония",
+             exps((K.FOOD_MEAT, 55000, ""), (K.FOOD_OTHER, 18000, "Декор")),
+             pack(("anna", 20000), ("pavel", 18000), ("igor", 25000), ("olga", 15000))),
+            (7, "Годовщина свадьбы", 2026, 11, 18, 18, 23, S.BOOKED, "other", 40, RM.AVG_CHECK, "4200", "50000", "168000", True, None, False, "",
+             exps((K.FOOD_MEAT, 35000, ""), (K.FOOD_SWEET, 8000, "")),
+             pack(("anna", 18000), ("igor", 22000))),
+            (21, "Корпоратив · Вектор+", 2026, 11, 20, 18, 23, S.BOOKED, "corp", 80, RM.BANQUET_TOTAL, "380000", "100000", "380000", True, None, True, "",
+             exps((K.FOOD_MEAT, 70000, ""), (K.FOOD_OTHER, 22000, "Напитки"), (K.UNEXPECTED, 12000, "Аренда экрана")),
+             pack(("anna", 25000), ("daria", 25000), ("igor", 32000), ("marina", 28000), ("elena", 18000))),
+            (8, "Свадьба Беловых", 2026, 11, 21, 15, 23, S.BOOKED, "wedding", 120, RM.BANQUET_TOTAL, "650000", "180000", "400000", False, None, False, "",
+             exps((K.FOOD_MEAT, 90000, "Предоплата кухни"), (K.FOOD_SWEET, 30000, ""), (K.FOOD_OTHER, 40000, "Декор и свет")),
+             pack(("anna", 30000), ("daria", 30000), ("pavel", 28000), ("igor", 40000), ("marina", 35000), ("olga", 20000))),
+            (22, "День рождения · Котова", 2026, 11, 22, 17, 22, S.BOOKED, "birthday", 55, RM.AVG_CHECK, "3600", "40000", "198000", True, None, False, "",
+             exps((K.FOOD_MEAT, 32000, ""), (K.FOOD_SWEET, 11000, "Торт")),
+             pack(("daria", 17000), ("sergey", 20000))),
+            (9, "Корпоратив · Горизонт", 2026, 11, 25, 17, 23, S.HOLD, "corp", 75, RM.BANQUET_TOTAL, "360000", "50000", None, False, (2026, 11, 27, 12), True, "Ждём подтверждение меню",
+             None, None),
+            (24, "Банкет · Сириус", 2026, 11, 26, 18, 23, S.BOOKED, "corp", 90, RM.BANQUET_TOTAL, "440000", "110000", "220000", False, None, True, "",
+             exps((K.FOOD_MEAT, 75000, ""), (K.FOOD_VEG, 12000, ""), (K.FOOD_OTHER, 20000, "Декор")),
+             pack(("anna", 26000), ("daria", 26000), ("igor", 34000), ("marina", 30000), ("olga", 18000))),
+            (10, "Черновик · ДР Григорьев", 2026, 11, 28, 18, 23, S.DRAFT, "birthday", 30, RM.AVG_CHECK, "3000", None, None, False, None, False, "Уточнить число гостей",
+             None, None),
+            (11, "Банкет · Лебедева", 2026, 11, 29, 16, 22, S.BOOKED, "birthday", 60, RM.AVG_CHECK, "4100", "60000", "120000", False, None, False, "",
+             exps((K.FOOD_MEAT, 40000, ""), (K.FOOD_FRUIT, 9000, "")),
+             pack(("anna", 18000), ("marina", 22000), ("elena", 12000))),
+            # ——— December — NY corporates + weekends ———
+            (12, "НГ корпоратив · ТехноПарк", 2026, 12, 4, 18, 1, S.BOOKED, "corp", 150, RM.BANQUET_TOTAL, "820000", "250000", "250000", False, None, True, "ends next day",
+             exps((K.FOOD_MEAT, 120000, ""), (K.FOOD_OTHER, 55000, "Декор НГ"), (K.FOOD_SWEET, 25000, ""), (K.UNEXPECTED, 15000, "DJ")),
+             pack(("anna", 32000), ("daria", 32000), ("pavel", 28000), ("igor", 42000), ("marina", 38000), ("sergey", 35000), ("olga", 22000))),
+            (5, "НГ корпоратив · Альфа-Трейд", 2026, 12, 5, 17, 0, S.BOOKED, "corp", 100, RM.BANQUET_TOTAL, "560000", "150000", "150000", False, None, False, "ends next day",
+             exps((K.FOOD_MEAT, 85000, ""), (K.FOOD_OTHER, 40000, "Декор НГ"), (K.FOOD_FRUIT, 12000, "")),
+             pack(("anna", 28000), ("daria", 28000), ("igor", 36000), ("marina", 32000), ("elena", 18000))),
+            (25, "Свадьба · Новикова", 2026, 12, 6, 15, 23, S.BOOKED, "wedding", 110, RM.BANQUET_TOTAL, "680000", "200000", "350000", False, None, False, "",
+             exps((K.FOOD_MEAT, 110000, ""), (K.FOOD_SWEET, 42000, "Торт"), (K.FOOD_OTHER, 38000, "Декор"), (K.FOOD_VEG, 14000, "")),
+             pack(("anna", 34000), ("daria", 34000), ("pavel", 30000), ("igor", 44000), ("marina", 40000), ("olga", 24000))),
+            (4, "Деловой обед", 2026, 12, 9, 13, 16, S.BOOKED, "other", 24, RM.AVG_CHECK, "2800", "15000", "67200", True, None, False, "",
+             exps((K.FOOD_MEAT, 18000, "")),
+             pack(("anna", 8000), ("sergey", 10000))),
+            (13, "Выпускной колледжа", 2026, 12, 10, 16, 22, S.HOLD, "other", 80, RM.AVG_CHECK, "2800", None, None, False, (2026, 12, 8, 18), True, "",
+             None, None),
+            (26, "Корпоратив · Панорама", 2026, 12, 11, 18, 23, S.BOOKED, "corp", 95, RM.BANQUET_TOTAL, "490000", "130000", "130000", False, None, True, "",
+             exps((K.FOOD_MEAT, 78000, ""), (K.FOOD_OTHER, 28000, "Напитки"), (K.FOOD_OTHER, 22000, "Декор")),
+             pack(("anna", 27000), ("daria", 27000), ("igor", 35000), ("marina", 31000), ("olga", 18000))),
+            (14, "День рождения · Жуков", 2026, 12, 12, 18, 23, S.BOOKED, "birthday", 50, RM.AVG_CHECK, "3600", "40000", "90000", False, None, False, "",
+             exps((K.FOOD_MEAT, 30000, ""), (K.FOOD_SWEET, 10000, "")),
+             pack(("daria", 16000), ("igor", 20000))),
+            (19, "НГ корпоратив · Меридиан", 2026, 12, 12, 12, 16, S.BOOKED, "corp", 60, RM.BANQUET_TOTAL, "240000", "60000", "240000", True, None, True, "Дневной слот",
+             exps((K.FOOD_MEAT, 45000, ""), (K.FOOD_OTHER, 15000, "")),
+             pack(("pavel", 15000), ("sergey", 18000), ("elena", 12000))),
+            (27, "Банкет · Соловьёв", 2026, 12, 13, 17, 22, S.BOOKED, "birthday", 45, RM.AVG_CHECK, "4000", "35000", "90000", False, None, False, "",
+             exps((K.FOOD_MEAT, 28000, ""), (K.FOOD_FRUIT, 8000, "")),
+             pack(("anna", 15000), ("marina", 18000))),
+            (9, "Презентация продукта", 2026, 12, 16, 14, 18, S.BOOKED, "corp", 50, RM.BANQUET_TOTAL, "180000", "50000", "50000", False, None, False, "",
+             exps((K.FOOD_OTHER, 20000, "Фуршет"), (K.UNEXPECTED, 8000, "Проектор")),
+             pack(("anna", 12000), ("olga", 10000))),
+            (15, "НГ корпоратив · Квант", 2026, 12, 18, 18, 1, S.BOOKED, "corp", 100, RM.BANQUET_TOTAL, "640000", "200000", "200000", False, None, False, "ends next day",
+             exps((K.FOOD_MEAT, 95000, ""), (K.FOOD_OTHER, 45000, "Декор НГ"), (K.FOOD_SWEET, 18000, "")),
+             pack(("anna", 30000), ("daria", 30000), ("pavel", 26000), ("igor", 40000), ("marina", 36000), ("olga", 20000))),
+            (18, "НГ корпоратив · Меридиан вечер", 2026, 12, 19, 18, 1, S.BOOKED, "corp", 150, RM.BANQUET_TOTAL, "900000", "300000", "300000", False, None, True, "ends next day",
+             exps((K.FOOD_MEAT, 150000, ""), (K.FOOD_OTHER, 70000, "Декор НГ"), (K.FOOD_SWEET, 30000, ""), (K.FOOD_FRUIT, 18000, ""), (K.UNEXPECTED, 20000, "Шоу")),
+             pack(("anna", 35000), ("daria", 35000), ("pavel", 32000), ("igor", 48000), ("marina", 42000), ("sergey", 40000), ("olga", 25000), ("elena", 20000))),
+            (16, "Семейный ужин", 2026, 12, 20, 15, 20, S.DRAFT, "other", 20, RM.AVG_CHECK, "4500", None, None, False, None, False, "",
+             None, None),
+            (1, "День рождения · Кузнецова", 2026, 12, 20, 18, 23, S.HOLD, "birthday", 55, RM.AVG_CHECK, "3900", "30000", None, False, (2026, 12, 19, 12), False, "",
+             None, None),
+            (0, "Камерный ужин · Морозов", 2026, 12, 23, 19, 23, S.BOOKED, "other", 22, RM.AVG_CHECK, "6000", "40000", "132000", True, None, False, "",
+             exps((K.FOOD_MEAT, 35000, ""), (K.FOOD_OTHER, 12000, "Вино")),
+             pack(("anna", 14000), ("igor", 18000))),
+            (2, "НГ корпоратив · Северный Ветер", 2026, 12, 25, 17, 0, S.BOOKED, "corp", 120, RM.BANQUET_TOTAL, "740000", "220000", "220000", False, None, True, "ends next day",
+             exps((K.FOOD_MEAT, 110000, ""), (K.FOOD_OTHER, 50000, "Декор НГ"), (K.FOOD_SWEET, 22000, "")),
+             pack(("anna", 32000), ("daria", 32000), ("pavel", 28000), ("igor", 42000), ("marina", 38000), ("olga", 22000))),
+            (7, "Семейный НГ · Орлов", 2026, 12, 26, 16, 22, S.BOOKED, "birthday", 60, RM.BANQUET_TOTAL, "320000", "80000", "160000", False, None, False, "",
+             exps((K.FOOD_MEAT, 55000, ""), (K.FOOD_SWEET, 15000, ""), (K.FOOD_OTHER, 18000, "Декор")),
+             pack(("daria", 20000), ("igor", 25000), ("elena", 15000))),
+            (17, "Новогодний банкет · Панов", 2026, 12, 27, 18, 1, S.HOLD, "birthday", 50, RM.BANQUET_TOTAL, "310000", "70000", None, False, (2026, 12, 26, 12), False, "ends next day",
+             None, None),
+            (8, "НГ встреча выпускников", 2026, 12, 28, 17, 23, S.BOOKED, "other", 80, RM.BANQUET_TOTAL, "400000", "100000", "100000", False, None, True, "",
+             exps((K.FOOD_MEAT, 70000, ""), (K.FOOD_OTHER, 25000, "Декор"), (K.FOOD_SWEET, 12000, "")),
+             pack(("anna", 24000), ("daria", 24000), ("igor", 30000), ("marina", 28000), ("olga", 16000))),
+            (3, "Предновогодний банкет", 2026, 12, 29, 18, 23, S.BOOKED, "other", 70, RM.AVG_CHECK, "4500", "90000", "180000", False, None, False, "",
+             exps((K.FOOD_MEAT, 50000, ""), (K.FOOD_OTHER, 20000, "Декор НГ")),
+             pack(("anna", 22000), ("pavel", 20000), ("sergey", 24000), ("elena", 14000))),
+            (6, "Отмена · НГ Фёдорова", 2026, 12, 30, 18, 23, S.CANCELLED, "birthday", 40, RM.AVG_CHECK, "3800", None, None, False, None, False, "Уехали на курорт",
+             None, None),
+            (0, "Камерный НГ · Морозов", 2026, 12, 31, 20, 3, S.BOOKED, "other", 50, RM.BANQUET_TOTAL, "480000", "150000", "150000", False, None, False, "Фейерверк во дворе — согласовать; ends next year",
+             exps((K.UNEXPECTED, 25000, "Фейерверк"), (K.FOOD_MEAT, 60000, ""), (K.FOOD_OTHER, 30000, "Шампанское"), (K.FOOD_SWEET, 15000, "")),
+             pack(("anna", 25000), ("daria", 25000), ("pavel", 22000), ("igor", 32000), ("marina", 28000), ("olga", 22000))),
+        ]
+
+        expense_count = 0
+        staff_count = 0
+        nov = 0
+        dec = 0
+
+        for (
+            ci,
             title,
-            starts,
-            ends,
+            y,
+            m,
+            d,
+            sh,
+            eh,
             status,
-            cats,
-            guests=None,
-            avg_check=None,
-            banquet_total=None,
-            revenue_mode=Event.RevenueMode.AVG_CHECK,
-            deposit=None,
-            deposit_paid=None,
-            amount_paid=None,
-            fully_paid=False,
-            hold_expires=None,
-            source=Event.Source.MANUAL,
-            notes="",
-            created_by=None,
-            expenses=None,
-            staff=None,
-        ):
+            cat_key,
+            guests,
+            revenue_mode,
+            money,
+            deposit,
+            paid,
+            fully,
+            hold,
+            by_mgr,
+            notes,
+            expenses,
+            staff,
+        ) in specs:
+            ends_day = d
+            ends_month = m
+            ends_year = y
+            if eh < sh or "ends next day" in notes or "ends next year" in notes:
+                # overnight: ends on next calendar day (or Jan 1 for Dec 31)
+                if "ends next year" in notes:
+                    ends_year, ends_month, ends_day = 2027, 1, 1
+                elif m == 11 and d == 30:
+                    ends_year, ends_month, ends_day = 2026, 12, 1
+                elif m == 12 and d == 31:
+                    ends_year, ends_month, ends_day = 2027, 1, 1
+                else:
+                    ends_day = d + 1
+                    # simple month rollover for Dec overnight events that aren't NYE
+                    if ends_day > 31:
+                        ends_month = m + 1
+                        ends_day = 1
+
+            clean_notes = notes.replace("ends next day", "").replace("ends next year", "").strip()
+            kwargs = {
+                "avg_check": None,
+                "banquet_total": None,
+            }
+            if revenue_mode == RM.AVG_CHECK:
+                kwargs["avg_check"] = Decimal(money)
+            else:
+                kwargs["banquet_total"] = Decimal(money)
+
+            hold_expires = None
+            if hold:
+                hold_expires = _aware(*hold)
+
             ev = Event.objects.create(
-                client=client,
+                client=clients[ci],
                 title=title,
-                starts_at=starts,
-                ends_at=ends,
+                starts_at=_aware(y, m, d, sh),
+                ends_at=_aware(ends_year, ends_month, ends_day, eh if eh else 0),
                 status=status,
                 guests=guests,
-                avg_check=avg_check,
-                banquet_total=banquet_total,
                 revenue_mode=revenue_mode,
-                deposit_amount=deposit,
-                deposit_paid_at=deposit_paid,
-                amount_paid=amount_paid,
-                is_fully_paid=fully_paid,
+                deposit_amount=Decimal(deposit) if deposit else None,
+                deposit_paid_at=_aware(y, m, max(1, d - 10)).date() if deposit and status != S.HOLD else None,
+                amount_paid=Decimal(paid) if paid else None,
+                is_fully_paid=fully,
                 hold_expires_at=hold_expires,
-                source=source,
-                notes=f"{notes}\n{SHOWCASE_MARKER}".strip(),
-                created_by=created_by or owner,
+                source=SRC.TELEGRAM if by_mgr else SRC.MANUAL,
+                notes=f"{clean_notes}\n{SHOWCASE_MARKER}".strip(),
+                created_by=(manager or owner) if by_mgr else owner,
+                **kwargs,
             )
-            if cats:
-                ev.categories.set(cats)
+            ev.categories.set([cats[cat_key]])
+
             for kind, amount, comment in expenses or []:
                 ExpenseLine.objects.create(
                     event=ev, kind=kind, amount=Decimal(str(amount)), comment=comment or ""
                 )
+                expense_count += 1
             for emp_key, amount in staff or []:
                 EventStaffPayment.objects.create(
                     event=ev,
                     employee=employees[emp_key],
                     amount=Decimal(str(amount)),
                 )
-            return ev
+                staff_count += 1
 
-        # ——— November 2026 (past + leftovers) ———
-        mk_event(
-            client=clients[0],
-            title="День рождения · Морозов",
-            starts=_aware(2026, 11, 1, 17),
-            ends=_aware(2026, 11, 1, 23),
-            status=Event.Status.BOOKED,
-            cats=[birthday],
-            guests=45,
-            avg_check=Decimal("3200"),
-            deposit=Decimal("40000"),
-            deposit_paid=_aware(2026, 10, 20).date(),
-            amount_paid=Decimal("144000"),
-            fully_paid=True,
-            expenses=[
-                (ExpenseLine.Kind.FOOD_MEAT, 38000, ""),
-                (ExpenseLine.Kind.FOOD_SWEET, 12000, "Торт"),
-            ],
-            staff=[("anna", 18000), ("igor", 22000)],
-        )
-        mk_event(
-            client=clients[1],
-            title="Юбилей 50 лет",
-            starts=_aware(2026, 11, 5, 18),
-            ends=_aware(2026, 11, 5, 23),
-            status=Event.Status.BOOKED,
-            cats=[birthday],
-            guests=70,
-            banquet_total=Decimal("280000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("80000"),
-            deposit_paid=_aware(2026, 10, 28).date(),
-            amount_paid=Decimal("280000"),
-            fully_paid=True,
-            expenses=[
-                (ExpenseLine.Kind.FOOD_MEAT, 65000, ""),
-                (ExpenseLine.Kind.FOOD_FRUIT, 15000, ""),
-                (ExpenseLine.Kind.FOOD_VEG, 9000, ""),
-            ],
-            staff=[("anna", 25000), ("daria", 20000), ("igor", 30000), ("olga", 15000)],
-        )
-        mk_event(
-            client=clients[2],
-            title="Корпоратив · Северный Ветер",
-            starts=_aware(2026, 11, 7, 16),
-            ends=_aware(2026, 11, 7, 22),
-            status=Event.Status.BOOKED,
-            cats=[corp],
-            guests=90,
-            banquet_total=Decimal("420000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("120000"),
-            deposit_paid=_aware(2026, 10, 15).date(),
-            amount_paid=Decimal("420000"),
-            fully_paid=True,
-            source=Event.Source.TELEGRAM,
-            created_by=manager or owner,
-            expenses=[
-                (ExpenseLine.Kind.FOOD_MEAT, 90000, ""),
-                (ExpenseLine.Kind.FOOD_OTHER, 25000, "Напитки"),
-                (ExpenseLine.Kind.UNEXPECTED, 8000, "Доп. свет"),
-            ],
-            staff=[
-                ("anna", 28000),
-                ("daria", 28000),
-                ("igor", 35000),
-                ("marina", 30000),
-                ("olga", 20000),
-            ],
-        )
-        mk_event(
-            client=clients[3],
-            title="Свадьба Васильевых",
-            starts=_aware(2026, 11, 8, 15),
-            ends=_aware(2026, 11, 8, 23),
-            status=Event.Status.BOOKED,
-            cats=[wedding],
-            guests=110,
-            banquet_total=Decimal("650000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("200000"),
-            deposit_paid=_aware(2026, 9, 1).date(),
-            amount_paid=Decimal("650000"),
-            fully_paid=True,
-            expenses=[
-                (ExpenseLine.Kind.FOOD_MEAT, 140000, ""),
-                (ExpenseLine.Kind.FOOD_SWEET, 45000, "Свадебный торт"),
-                (ExpenseLine.Kind.FOOD_FRUIT, 20000, ""),
-                (ExpenseLine.Kind.FOOD_GRAINS, 12000, ""),
-            ],
-            staff=[
-                ("anna", 35000),
-                ("daria", 35000),
-                ("igor", 45000),
-                ("marina", 40000),
-                ("olga", 25000),
-            ],
-        )
-        mk_event(
-            client=clients[4],
-            title="Бизнес-ужин",
-            starts=_aware(2026, 11, 12, 19),
-            ends=_aware(2026, 11, 12, 23),
-            status=Event.Status.BOOKED,
-            cats=[other],
-            guests=28,
-            avg_check=Decimal("5500"),
-            deposit=Decimal("30000"),
-            deposit_paid=_aware(2026, 11, 1).date(),
-            amount_paid=Decimal("154000"),
-            fully_paid=True,
-            expenses=[(ExpenseLine.Kind.FOOD_MEAT, 42000, "")],
-            staff=[("anna", 15000), ("igor", 18000)],
-        )
-        mk_event(
-            client=clients[5],
-            title="Отменённый корпоратив",
-            starts=_aware(2026, 11, 14, 18),
-            ends=_aware(2026, 11, 14, 23),
-            status=Event.Status.CANCELLED,
-            cats=[corp],
-            guests=60,
-            banquet_total=Decimal("300000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            notes="Клиент перенёс на январь",
-        )
-        mk_event(
-            client=clients[6],
-            title="День рождения · Фёдорова",
-            starts=_aware(2026, 11, 15, 17),
-            ends=_aware(2026, 11, 15, 22),
-            status=Event.Status.BOOKED,
-            cats=[birthday],
-            guests=35,
-            avg_check=Decimal("3800"),
-            deposit=Decimal("35000"),
-            deposit_paid=_aware(2026, 11, 5).date(),
-            amount_paid=Decimal("133000"),
-            fully_paid=True,
-            expenses=[
-                (ExpenseLine.Kind.FOOD_MEAT, 28000, ""),
-                (ExpenseLine.Kind.FOOD_SWEET, 9000, ""),
-            ],
-            staff=[("daria", 16000), ("marina", 20000)],
-        )
-        mk_event(
-            client=clients[7],
-            title="Годовщина свадьбы",
-            starts=_aware(2026, 11, 18, 18),
-            ends=_aware(2026, 11, 18, 23),
-            status=Event.Status.BOOKED,
-            cats=[other],
-            guests=40,
-            avg_check=Decimal("4200"),
-            deposit=Decimal("50000"),
-            deposit_paid=_aware(2026, 11, 8).date(),
-            amount_paid=Decimal("168000"),
-            fully_paid=True,
-            expenses=[(ExpenseLine.Kind.FOOD_MEAT, 35000, "")],
-            staff=[("anna", 18000), ("igor", 22000)],
-        )
-        # Upcoming late November
-        mk_event(
-            client=clients[8],
-            title="Свадьба Беловых",
-            starts=_aware(2026, 11, 22, 15),
-            ends=_aware(2026, 11, 22, 23),
-            status=Event.Status.BOOKED,
-            cats=[wedding],
-            guests=95,
-            banquet_total=Decimal("580000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("180000"),
-            deposit_paid=_aware(2026, 10, 1).date(),
-            amount_paid=Decimal("180000"),
-            fully_paid=False,
-            expenses=[(ExpenseLine.Kind.FOOD_MEAT, 50000, "Предоплата кухни")],
-            staff=[("olga", 10000)],
-        )
-        mk_event(
-            client=clients[9],
-            title="Корпоратив · Горизонт",
-            starts=_aware(2026, 11, 25, 17),
-            ends=_aware(2026, 11, 25, 23),
-            status=Event.Status.HOLD,
-            cats=[corp],
-            guests=75,
-            banquet_total=Decimal("360000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("50000"),
-            hold_expires=_aware(2026, 11, 24, 12),
-            created_by=manager or owner,
-            notes="Ждём подтверждение меню",
-        )
-        mk_event(
-            client=clients[10],
-            title="Черновик · ДР Григорьев",
-            starts=_aware(2026, 11, 28, 18),
-            ends=_aware(2026, 11, 28, 23),
-            status=Event.Status.DRAFT,
-            cats=[birthday],
-            guests=30,
-            avg_check=Decimal("3000"),
-            notes="Уточнить число гостей",
-        )
-        mk_event(
-            client=clients[11],
-            title="Банкет · Лебедева",
-            starts=_aware(2026, 11, 29, 16),
-            ends=_aware(2026, 11, 29, 22),
-            status=Event.Status.BOOKED,
-            cats=[birthday],
-            guests=55,
-            avg_check=Decimal("4100"),
-            deposit=Decimal("60000"),
-            deposit_paid=_aware(2026, 11, 10).date(),
-            amount_paid=Decimal("60000"),
-            fully_paid=False,
-        )
+            if m == 11:
+                nov += 1
+            else:
+                dec += 1
 
-        # ——— December 2026 — New Year corporates + weekdays ———
-        mk_event(
-            client=clients[12],
-            title="НГ корпоратив · ТехноПарк",
-            starts=_aware(2026, 12, 4, 18),
-            ends=_aware(2026, 12, 5, 1),
-            status=Event.Status.BOOKED,
-            cats=[corp],
-            guests=120,
-            banquet_total=Decimal("780000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("250000"),
-            deposit_paid=_aware(2026, 11, 1).date(),
-            amount_paid=Decimal("250000"),
-            fully_paid=False,
-            source=Event.Source.TELEGRAM,
-            expenses=[(ExpenseLine.Kind.FOOD_OTHER, 40000, "Декор НГ")],
-            staff=[("olga", 15000)],
-        )
-        mk_event(
-            client=clients[5],
-            title="НГ корпоратив · Альфа-Трейд",
-            starts=_aware(2026, 12, 5, 17),
-            ends=_aware(2026, 12, 6, 0),
-            status=Event.Status.BOOKED,
-            cats=[corp],
-            guests=85,
-            banquet_total=Decimal("520000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("150000"),
-            deposit_paid=_aware(2026, 11, 5).date(),
-            amount_paid=Decimal("150000"),
-            fully_paid=False,
-        )
-        mk_event(
-            client=clients[13],
-            title="Выпускной колледжа",
-            starts=_aware(2026, 12, 10, 16),
-            ends=_aware(2026, 12, 10, 22),
-            status=Event.Status.HOLD,
-            cats=[other],
-            guests=80,
-            avg_check=Decimal("2800"),
-            hold_expires=_aware(2026, 12, 8, 18),
-            created_by=manager or owner,
-        )
-        mk_event(
-            client=clients[14],
-            title="День рождения · Жуков",
-            starts=_aware(2026, 12, 12, 18),
-            ends=_aware(2026, 12, 12, 23),
-            status=Event.Status.BOOKED,
-            cats=[birthday],
-            guests=40,
-            avg_check=Decimal("3600"),
-            deposit=Decimal("40000"),
-            deposit_paid=_aware(2026, 11, 20).date(),
-            amount_paid=Decimal("40000"),
-            fully_paid=False,
-        )
-        mk_event(
-            client=clients[15],
-            title="НГ корпоратив · Квант",
-            starts=_aware(2026, 12, 18, 18),
-            ends=_aware(2026, 12, 19, 1),
-            status=Event.Status.BOOKED,
-            cats=[corp],
-            guests=100,
-            banquet_total=Decimal("640000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("200000"),
-            deposit_paid=_aware(2026, 11, 12).date(),
-            amount_paid=Decimal("200000"),
-            fully_paid=False,
-            expenses=[(ExpenseLine.Kind.FOOD_MEAT, 30000, "Закупка авансом")],
-        )
-        mk_event(
-            client=clients[16],
-            title="Семейный ужин",
-            starts=_aware(2026, 12, 20, 15),
-            ends=_aware(2026, 12, 20, 20),
-            status=Event.Status.DRAFT,
-            cats=[other],
-            guests=20,
-            avg_check=Decimal("4500"),
-        )
-        mk_event(
-            client=clients[2],
-            title="НГ корпоратив · Северный Ветер",
-            starts=_aware(2026, 12, 25, 17),
-            ends=_aware(2026, 12, 26, 0),
-            status=Event.Status.BOOKED,
-            cats=[corp],
-            guests=110,
-            banquet_total=Decimal("700000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("220000"),
-            deposit_paid=_aware(2026, 11, 15).date(),
-            amount_paid=Decimal("220000"),
-            fully_paid=False,
-            created_by=manager or owner,
-        )
-        mk_event(
-            client=clients[17],
-            title="Новогодний банкет · Панов",
-            starts=_aware(2026, 12, 27, 18),
-            ends=_aware(2026, 12, 28, 1),
-            status=Event.Status.HOLD,
-            cats=[birthday],
-            guests=50,
-            banquet_total=Decimal("310000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("70000"),
-            hold_expires=_aware(2026, 12, 26, 12),
-        )
-        mk_event(
-            client=clients[0],
-            title="Камерный НГ · Морозов",
-            starts=_aware(2026, 12, 31, 20),
-            ends=_aware(2027, 1, 1, 3),
-            status=Event.Status.BOOKED,
-            cats=[other],
-            guests=35,
-            banquet_total=Decimal("450000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("150000"),
-            deposit_paid=_aware(2026, 11, 18).date(),
-            amount_paid=Decimal("150000"),
-            fully_paid=False,
-            notes="Фейерверк во дворе — согласовать",
-            expenses=[(ExpenseLine.Kind.UNEXPECTED, 25000, "Фейерверк")],
-            staff=[("anna", 20000), ("daria", 20000), ("igor", 25000), ("olga", 20000)],
-        )
-
-        # Weekday lunch-style bookings Dec
-        mk_event(
-            client=clients[3],
-            title="Деловой обед",
-            starts=_aware(2026, 12, 9, 13),
-            ends=_aware(2026, 12, 9, 16),
-            status=Event.Status.BOOKED,
-            cats=[other],
-            guests=18,
-            avg_check=Decimal("2800"),
-            deposit=Decimal("15000"),
-            deposit_paid=_aware(2026, 12, 1).date(),
-            amount_paid=Decimal("50400"),
-            fully_paid=True,
-            staff=[("anna", 8000)],
-        )
-        mk_event(
-            client=clients[9],
-            title="Презентация продукта",
-            starts=_aware(2026, 12, 16, 14),
-            ends=_aware(2026, 12, 16, 18),
-            status=Event.Status.BOOKED,
-            cats=[corp],
-            guests=45,
-            banquet_total=Decimal("180000"),
-            revenue_mode=Event.RevenueMode.BANQUET_TOTAL,
-            deposit=Decimal("50000"),
-            deposit_paid=_aware(2026, 12, 2).date(),
-            amount_paid=Decimal("50000"),
-            fully_paid=False,
-        )
+        return {
+            "events": nov + dec,
+            "nov": nov,
+            "dec": dec,
+            "clients": len(clients),
+            "employees": len(employees),
+            "expenses": expense_count,
+            "staff_payments": staff_count,
+        }

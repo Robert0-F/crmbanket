@@ -23,7 +23,7 @@ docker compose up --build
 Then open:
 
 - **This PC:** [http://127.0.0.1:18081](http://127.0.0.1:18081) or [http://localhost:18081](http://localhost:18081)
-- **Public sales demo (no password):** [http://127.0.0.1:18081/demo](http://127.0.0.1:18081/demo) — busy Nov/Dec 2026 calendar, read-only
+- **Public sales demo (no password):** [http://127.0.0.1:18081/demo](http://127.0.0.1:18081/demo) — busy Nov/Dec 2026 calendar; Save shows key CTA (no writes on showcase)
 - **Health:** `curl http://127.0.0.1:18081/api/health/`
 - **Owner login (ops only):** `admin` / `admin123` — do **not** share in sales blasts
 

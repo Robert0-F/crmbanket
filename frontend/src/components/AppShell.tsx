@@ -54,8 +54,8 @@ export function AppShell() {
             {user?.full_name || user?.username ? ` · ${user.full_name || user.username}` : ''}
           </span>
           {mode === 'showcase' ? (
-            <button type="button" className="btn btn-ghost btn-compact" onClick={openCta}>
-              Запросить копию
+            <button type="button" className="btn btn-ghost btn-compact" onClick={() => openCta()}>
+              Запросить ключ
             </button>
           ) : (
             <button type="button" className="btn btn-ghost btn-compact" onClick={() => void logout()}>

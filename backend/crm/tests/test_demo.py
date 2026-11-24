@@ -45,8 +45,8 @@ class DemoShowcaseApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         days = res.json().get("days") or []
         busy = [d for d in days if d.get("busy")]
-        self.assertGreaterEqual(len(busy), 8)
-        self.assertGreaterEqual(Event.objects.count(), 15)
+        self.assertGreaterEqual(len(busy), 20)
+        self.assertGreaterEqual(Event.objects.count(), 35)
 
 
 class DemoSandboxApiTests(TestCase):

@@ -16,6 +16,7 @@ import {
 } from '../api'
 
 export type DemoMode = 'showcase' | 'sandbox' | null
+export type DemoCtaReason = 'general' | 'save'
 
 interface DemoState {
   mode: DemoMode
@@ -24,7 +25,8 @@ interface DemoState {
   ctaLabel: string
   ctaUrl: string
   ctaOpen: boolean
-  openCta: () => void
+  ctaReason: DemoCtaReason
+  openCta: (reason?: DemoCtaReason) => void
   closeCta: () => void
   enterShowcase: () => Promise<UserBrief>
   enterSandbox: (token: string) => Promise<UserBrief>
@@ -33,14 +35,15 @@ interface DemoState {
 
 const DemoContext = createContext<DemoState | null>(null)
 
-const DEFAULT_CTA = 'Запросить свою копию'
+const DEFAULT_CTA = 'Запросить персональный ключ'
+const SHOWCASE_BANNER = 'Демо-витрина CRMBanket · можно смотреть и пробовать формы'
 
 export function DemoProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<DemoMode>(() => getStoredDemoMode())
   const [readonly, setReadonly] = useState(() => getStoredDemoMode() === 'showcase')
   const [banner, setBanner] = useState<string | null>(() =>
     getStoredDemoMode() === 'showcase'
-      ? 'Демо-витрина CRMBanket · только просмотр'
+      ? SHOWCASE_BANNER
       : getStoredDemoMode() === 'sandbox'
         ? 'Песочница CRMBanket · временная копия, можно менять'
         : null,
@@ -48,6 +51,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const [ctaLabel, setCtaLabel] = useState(DEFAULT_CTA)
   const [ctaUrl, setCtaUrl] = useState('')
   const [ctaOpen, setCtaOpen] = useState(false)
+  const [ctaReason, setCtaReason] = useState<DemoCtaReason>('general')
 
   const clearDemo = useCallback(() => {
     setMode(null)
@@ -55,6 +59,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setBanner(null)
     setCtaLabel(DEFAULT_CTA)
     setCtaUrl('')
+    setCtaOpen(false)
+    setCtaReason('general')
     setStoredDemoMode(null)
     setSandboxToken(null)
   }, [])
@@ -66,7 +72,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setStoredDemoMode('showcase')
     setMode('showcase')
     setReadonly(true)
-    setBanner(session.banner || 'Демо-витрина CRMBanket · только просмотр')
+    setBanner(session.banner || SHOWCASE_BANNER)
     setCtaLabel(session.cta_label || DEFAULT_CTA)
     setCtaUrl(session.cta_url || '')
     return { ...session.user, role: session.role || session.user.role, is_demo_readonly: true }
@@ -86,6 +92,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     return me
   }, [])
 
+  const openCta = useCallback((reason: DemoCtaReason = 'general') => {
+    setCtaReason(reason)
+    setCtaOpen(true)
+  }, [])
+
   const value = useMemo(
     () => ({
       mode,
@@ -94,13 +105,14 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       ctaLabel,
       ctaUrl,
       ctaOpen,
-      openCta: () => setCtaOpen(true),
+      ctaReason,
+      openCta,
       closeCta: () => setCtaOpen(false),
       enterShowcase,
       enterSandbox,
       clearDemo,
     }),
-    [mode, readonly, banner, ctaLabel, ctaUrl, ctaOpen, enterShowcase, enterSandbox, clearDemo],
+    [mode, readonly, banner, ctaLabel, ctaUrl, ctaOpen, ctaReason, openCta, enterShowcase, enterSandbox, clearDemo],
   )
 
   return <DemoContext.Provider value={value}>{children}</DemoContext.Provider>

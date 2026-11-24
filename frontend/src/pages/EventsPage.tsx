@@ -2,7 +2,6 @@ import { format, startOfToday } from 'date-fns'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, ApiError, type Event, type EventStatus } from '../api'
-import { useDemo } from '../auth/DemoContext'
 import { EmptyState } from '../components/EmptyState'
 import { HoldChip } from '../components/HoldChip'
 import { formatDateTimeRange, statusChipClass, STATUS_LABEL } from '../utils/format'
@@ -16,7 +15,6 @@ const FILTERS: { value: EventStatus | ''; label: string }[] = [
 ]
 
 export function EventsPage() {
-  const { readonly, openCta } = useDemo()
   const [status, setStatus] = useState<EventStatus | ''>('')
   const [events, setEvents] = useState<Event[]>([])
   const [loading, setLoading] = useState(true)
@@ -55,18 +53,12 @@ export function EventsPage() {
         <h1 className="page-title" style={{ margin: 0 }}>
           События
         </h1>
-        {readonly ? (
-          <button type="button" className="btn btn-primary" onClick={openCta}>
-            Запросить свою копию
-          </button>
-        ) : (
-          <Link
-            className="btn btn-primary"
-            to={`/events/new?date=${format(startOfToday(), 'yyyy-MM-dd')}`}
-          >
-            Создать
-          </Link>
-        )}
+        <Link
+          className="btn btn-primary"
+          to={`/events/new?date=${format(startOfToday(), 'yyyy-MM-dd')}`}
+        >
+          Создать
+        </Link>
       </div>
 
       <div className="row">
@@ -88,18 +80,12 @@ export function EventsPage() {
       {!loading && events.length === 0 ? (
         <EmptyState
           action={
-            readonly ? (
-              <button type="button" className="btn btn-primary" onClick={openCta}>
-                Запросить свою копию
-              </button>
-            ) : (
-              <Link
-                className="btn btn-primary"
-                to={`/events/new?date=${format(startOfToday(), 'yyyy-MM-dd')}`}
-              >
-                Добавить событие
-              </Link>
-            )
+            <Link
+              className="btn btn-primary"
+              to={`/events/new?date=${format(startOfToday(), 'yyyy-MM-dd')}`}
+            >
+              Добавить событие
+            </Link>
           }
         >
           Нет событий

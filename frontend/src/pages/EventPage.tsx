@@ -327,22 +327,6 @@ export function EventPage() {
   const showOwnerFinance = isOwner
   const showRevenueMode = isOwner || !isManager
 
-  if (readonly && isNew) {
-    return (
-      <div className="stack">
-        <Link to="/calendar" className="chip">
-          ← Календарь
-        </Link>
-        <div className="banner banner-info">
-          В демо-витрине нельзя создавать события.{' '}
-          <button type="button" className="btn btn-primary btn-compact" onClick={openCta}>
-            Запросить свою копию
-          </button>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="stack">
       <Link to="/calendar" className="chip">
@@ -361,11 +345,10 @@ export function EventPage() {
       <WarningBanner warnings={warnings} />
 
       {readonly ? (
-        <div className="banner banner-info row" style={{ justifyContent: 'space-between' }}>
-          <span>Только просмотр — изменения отключены</span>
-          <button type="button" className="btn btn-primary btn-compact" onClick={openCta}>
-            Запросить свою копию
-          </button>
+        <div className="banner banner-info">
+          {isNew
+            ? 'Демо-витрина: заполните форму и нажмите «Сохранить» — покажем, как запросить персональный ключ для записи.'
+            : 'Демо-витрина: можно смотреть карточку. Сохранение правок — по персональному ключу.'}
         </div>
       ) : null}
 
@@ -394,13 +377,13 @@ export function EventPage() {
         onSubmit={(e) => {
           if (readonly) {
             e.preventDefault()
-            openCta()
+            openCta('save')
             return
           }
           void saveEvent(e)
         }}
       >
-        <fieldset disabled={readonly} style={{ border: 0, margin: 0, padding: 0 }}>
+        <fieldset disabled={readonly && !isNew} style={{ border: 0, margin: 0, padding: 0 }}>
         <div className="form-grid two">
           <div className="field">
             <label htmlFor="client">Клиент</label>
@@ -619,23 +602,30 @@ export function EventPage() {
         ) : null}
 
         </fieldset>
-        {!readonly ? (
-          <div className="row">
-            <button type="submit" className="btn btn-primary" disabled={busy || !clientId}>
-              Сохранить
+        <div className="row">
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || (!readonly && !clientId) || (readonly && isNew && !clientId)}
+          >
+            Сохранить
+          </button>
+          {!readonly && !isNew && (status === 'draft' || status === 'hold') ? (
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void confirm()}>
+              Подтвердить бронь
             </button>
-            {!isNew && (status === 'draft' || status === 'hold') ? (
-              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void confirm()}>
-                Подтвердить бронь
-              </button>
-            ) : null}
-            {!isNew && status !== 'cancelled' ? (
-              <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void cancel()}>
-                Отменить
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+          ) : null}
+          {!readonly && !isNew && status !== 'cancelled' ? (
+            <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void cancel()}>
+              Отменить
+            </button>
+          ) : null}
+          {readonly && !isNew ? (
+            <button type="button" className="btn btn-ghost" onClick={() => openCta('save')}>
+              Запросить ключ для правок
+            </button>
+          ) : null}
+        </div>
       </form>
 
       {!isNew && eventId ? (

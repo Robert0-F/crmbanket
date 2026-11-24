@@ -409,6 +409,66 @@ a:hover {
   color: var(--color-ink-muted);
 }
 
+.demo-cta-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: color-mix(in srgb, var(--color-forest, #1b4332) 88%, #0b1a14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  animation: demo-cta-fade 180ms ease-out;
+}
+
+.demo-cta-panel {
+  width: min(560px, 100%);
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  padding: clamp(1.5rem, 4vw, 2.25rem);
+  box-shadow: var(--shadow-lg, 0 18px 48px color-mix(in srgb, #000 35%, transparent));
+}
+
+.demo-cta-brand {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-display, inherit);
+  font-size: var(--text-sm);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-brand, var(--color-forest, #1b4332));
+}
+
+.demo-cta-panel h2 {
+  margin: 0 0 var(--space-3);
+  font-size: clamp(1.35rem, 2.4vw, 1.75rem);
+  line-height: 1.25;
+}
+
+.demo-cta-panel > p {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: var(--text-base, 1rem);
+  line-height: 1.5;
+}
+
+.demo-cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: var(--space-5);
+  align-items: center;
+}
+
+@keyframes demo-cta-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
