@@ -1,0 +1,8 @@
+# Положите на сервер как /etc/caddy/Caddyfile (или include)
+# DNS A: zalcrm.ru и www → 91.132.190.170
+# Docker frontend слушает 127.0.0.1:18081
+
+zalcrm.ru, www.zalcrm.ru {
+	encode gzip
+	reverse_proxy 127.0.0.1:18081
+}

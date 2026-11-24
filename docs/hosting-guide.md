@@ -5,7 +5,9 @@
 **Локально на ПК** по-прежнему порты `18081` / `18082` (см. [demo-runbook.md](./demo-runbook.md)).  
 **На VPS** обычно слушают `80`/`443` через reverse proxy; контейнеры внутри могут оставаться на своих портах.
 
-Подставьте свои значения: `demo.example.com`, `<SERVER_IP>`, путь к клону.
+**Продакшен Роберта:** домен `zalcrm.ru`, IP `91.132.190.170`.  
+Готовые файлы: [docs/deploy/](./deploy/) (`zalcrm.env`, `Caddyfile.zalcrm`).  
+Секреты (`DJANGO_SECRET_KEY`, `DEMO_SANDBOX_SECRET`) в `.env` замените сами — в репозиторий с реальными значениями не коммитьте.
 
 ---
 
@@ -38,19 +40,50 @@ nslookup demo.example.com
 
 ## 2. Клон на сервере
 
+Репозиторий **private**. GitHub **не принимает пароль аккаунта** для `git clone` — только Personal Access Token (PAT) или SSH. Ошибка `Password authentication is not supported` = ввели пароль от сайта, нужен токен.
+
 ```bash
 ssh user@<SERVER_IP>
 sudo mkdir -p /opt/crmbanket && sudo chown "$USER" /opt/crmbanket
 cd /opt/crmbanket
+```
 
-# Вариант A — GitHub (рекомендуется для сервера)
+### Вариант A — GitHub HTTPS + PAT (чаще всего)
+
+1. GitHub → **Settings** → **Developer settings** → **Personal access tokens**  
+   - Classic: scope **`repo`**, или  
+   - Fine-grained: репозиторий `crmbanket`, permission **Contents: Read**.
+2. На сервере:
+
+```bash
 git clone https://github.com/Robert0-F/crmbanket.git .
-# deploy key / PAT с правом repo (не коммитьте токен)
+# Username: Robert0-F
+# Password: вставьте PAT (не пароль от GitHub)
+```
 
-# Вариант B — Origin
+Токен в чат и в `.env` / git не класть. Для повторных `git pull` удобнее credential helper или SSH.
+
+### Вариант A2 — GitHub SSH
+
+```bash
+ssh-keygen -t ed25519 -C "crmbanket-vps" -f ~/.ssh/crmbanket_deploy -N ""
+cat ~/.ssh/crmbanket_deploy.pub
+# → GitHub → Settings → SSH and GPG keys → New SSH key
+# или Deploy key на репозитории Robert0-F/crmbanket (read-only)
+
+git clone git@github.com:Robert0-F/crmbanket.git .
+```
+
+### Вариант B — Origin
+
+```bash
 # git clone https://origin.cursor.com/robertprog/crmbanket.git .
-# учётные данные Cursor / Origin, либо rsync с ПК где есть origin CLI
+# учётные данные Cursor / Origin, либо rsync с ПК
+```
 
+После клона:
+
+```bash
 git checkout main   # или cursor/staff-pay-hosting-33ef
 ```
 
