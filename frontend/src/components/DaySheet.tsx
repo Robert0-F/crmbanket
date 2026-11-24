@@ -5,7 +5,6 @@ import type { CalendarDay } from '../api/types'
 import { formatTimeRu, statusChipClass, STATUS_LABEL } from '../utils/format'
 import { EmptyState } from './EmptyState'
 import { HoldChip } from './HoldChip'
-import { WarningBanner } from './WarningBanner'
 
 interface DaySheetProps {
   date: Date
@@ -20,7 +19,6 @@ export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
   const guests =
     day?.guests_total ?? active.reduce((sum, e) => sum + (Number(e.guests) || 0), 0)
   const title = format(date, 'dd.MM.yyyy, EEEE', { locale: ru })
-  const warnings = day?.warnings ?? []
 
   const addAction = (
     <Link className="btn btn-primary" to={`/events/new?date=${format(date, 'yyyy-MM-dd')}`}>
@@ -41,11 +39,6 @@ export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
                   }${guests ? ` · ${guests} гостей` : ''}`
                 : 'Свободно'}
             </span>
-            {day?.has_conflict ||
-            day?.has_density_warning ||
-            (day?.warnings && day.warnings.length > 0) ? (
-              <span className="chip chip-danger">Плотность</span>
-            ) : null}
           </div>
         </div>
         {variant === 'sheet' ? (
@@ -54,8 +47,6 @@ export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
           </button>
         ) : null}
       </div>
-
-      <WarningBanner warnings={warnings} />
 
       {events.length === 0 ? (
         <EmptyState action={addAction}>Нет событий</EmptyState>
@@ -94,7 +85,7 @@ export function DaySheet({ date, day, onClose, variant }: DaySheetProps) {
   )
 
   if (variant === 'panel') {
-    return <aside className="day-sheet-desktop">{content}</aside>
+    return <div className="day-sheet-panel">{content}</div>
   }
 
   return (

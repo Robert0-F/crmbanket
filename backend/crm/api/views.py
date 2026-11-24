@@ -90,15 +90,26 @@ def _months_overlapping(start, end):
             cur = cur.replace(month=cur.month + 1)
 
 
-def _hall_rent_total(start, end) -> Decimal:
-    pairs = list(_months_overlapping(start, end))
+def _fixed_costs_for_months(pairs) -> tuple[Decimal, Decimal]:
+    """Return (hall_rent_total, utilities_total) for year/month pairs."""
     if not pairs:
-        return Decimal("0")
+        return Decimal("0"), Decimal("0")
     q = Q()
     for year, month in pairs:
         q |= Q(year=year, month=month)
-    total = MonthlyHallRent.objects.filter(q).aggregate(s=Sum("amount"))["s"]
-    return total if total is not None else Decimal("0")
+    row = MonthlyHallRent.objects.filter(q).aggregate(
+        rent=Sum("amount"),
+        utilities=Sum("utilities_amount"),
+    )
+    return (
+        row["rent"] if row["rent"] is not None else Decimal("0"),
+        row["utilities"] if row["utilities"] is not None else Decimal("0"),
+    )
+
+
+def _hall_rent_total(start, end) -> Decimal:
+    rent, utilities = _fixed_costs_for_months(list(_months_overlapping(start, end)))
+    return rent + utilities
 
 
 def _sum_event_money(events):
@@ -418,7 +429,6 @@ class CalendarView(APIView):
             .order_by("starts_at")
         )
 
-        settings = HallSettings.get_solo()
         days = []
         cur = start.astimezone(timezone.get_current_timezone()).date()
         end_date = end.astimezone(timezone.get_current_timezone()).date()
@@ -433,36 +443,11 @@ class CalendarView(APIView):
             busy = any(
                 e.status in (Event.Status.BOOKED, Event.Status.HOLD) for e in day_events
             )
-            non_cancelled = [
-                e for e in day_events if e.status != Event.Status.CANCELLED
-            ]
-            guests_sum = sum((e.guests or 0) for e in non_cancelled)
-            density_warnings = []
-            if len(non_cancelled) > settings.max_events_per_day:
-                density_warnings.append(
-                    {
-                        "code": "density_events",
-                        "message_ru": (
-                            f"Плотность дня: {len(non_cancelled)} событий "
-                            f"(порог {settings.max_events_per_day})."
-                        ),
-                    }
-                )
-            if guests_sum > settings.max_guests_per_day:
-                density_warnings.append(
-                    {
-                        "code": "density_guests",
-                        "message_ru": (
-                            f"Плотность дня: {guests_sum} гостей "
-                            f"(порог {settings.max_guests_per_day})."
-                        ),
-                    }
-                )
             days.append(
                 {
                     "date": cur.isoformat(),
                     "busy": busy,
-                    "warnings": density_warnings,
+                    "warnings": [],
                     "events": CalendarEventBriefSerializer(day_events, many=True).data,
                 }
             )
@@ -523,12 +508,19 @@ class StatsSummaryView(APIView):
         revenue_total, expenses_total, staff_total, expenses_by_kind = _sum_event_money(
             booked
         )
-        hall_rent_total = _hall_rent_total(start, end)
-        profit_total = revenue_total - expenses_total - staff_total - hall_rent_total
+        hall_rent_only, utilities_total = _fixed_costs_for_months(
+            list(_months_overlapping(start, end))
+        )
+        fixed_total = hall_rent_only + utilities_total
+        profit_total = revenue_total - expenses_total - staff_total - fixed_total
+
+        guests_total = sum((e.guests or 0) for e in booked)
+        avg_check_per_guest = (
+            (revenue_total / Decimal(guests_total)) if guests_total else None
+        )
 
         f_rev, f_exp, f_staff, _ = _sum_event_money(forecast_events)
-        f_hall = hall_rent_total
-        theory_net = f_rev - f_exp - f_staff - f_hall
+        theory_net = f_rev - f_exp - f_staff - fixed_total
 
         now_aware = timezone.now()
         past_booked = [e for e in booked if e.starts_at <= now_aware]
@@ -537,29 +529,15 @@ class StatsSummaryView(APIView):
         realized_end = min(end, now_aware)
         u_rev, u_exp, u_staff, _ = _sum_event_money(future_booked)
 
-        past_months = set(_months_overlapping(start, realized_end)) if start <= realized_end else set()
+        past_months = (
+            set(_months_overlapping(start, realized_end)) if start <= realized_end else set()
+        )
         all_months = set(_months_overlapping(start, end))
         future_months = all_months - past_months
-        if future_months:
-            q = Q()
-            for year, month in future_months:
-                q |= Q(year=year, month=month)
-            upcoming_hall = (
-                MonthlyHallRent.objects.filter(q).aggregate(s=Sum("amount"))["s"]
-                or Decimal("0")
-            )
-        else:
-            upcoming_hall = Decimal("0")
-        if past_months:
-            q = Q()
-            for year, month in past_months:
-                q |= Q(year=year, month=month)
-            realized_hall = (
-                MonthlyHallRent.objects.filter(q).aggregate(s=Sum("amount"))["s"]
-                or Decimal("0")
-            )
-        else:
-            realized_hall = Decimal("0")
+        realized_rent, realized_util = _fixed_costs_for_months(list(past_months))
+        upcoming_rent, upcoming_util = _fixed_costs_for_months(list(future_months))
+        realized_fixed = realized_rent + realized_util
+        upcoming_fixed = upcoming_rent + upcoming_util
 
         return Response(
             {
@@ -571,16 +549,19 @@ class StatsSummaryView(APIView):
                 "events_draft": base.filter(status=Event.Status.DRAFT).count(),
                 "events_hold": base.filter(status=Event.Status.HOLD).count(),
                 "events_cancelled": base.filter(status=Event.Status.CANCELLED).count(),
+                "guests_total": guests_total,
+                "avg_check_per_guest": avg_check_per_guest,
                 "revenue_total": revenue_total,
                 "expenses_total": expenses_total,
                 "staff_payments_total": staff_total,
-                "hall_rent_total": hall_rent_total,
+                "hall_rent_total": hall_rent_only,
+                "utilities_total": utilities_total,
                 "profit_total": profit_total,
                 "expenses_by_kind": expenses_by_kind,
                 "forecast": {
                     "description": (
-                        "Теоретическая прибыль по броням в периоде "
-                        "(сумма существующих бронирований, не ML)."
+                        "Считаем по суммам уже созданных подтверждённых броней "
+                        "в выбранном периоде, плюс аренда и коммунальные за эти месяцы."
                     ),
                     "statuses_included": (
                         ["booked", "draft", "hold"] if include_drafts else ["booked"]
@@ -589,26 +570,29 @@ class StatsSummaryView(APIView):
                     "expected_revenue": f_rev,
                     "event_expenses": f_exp,
                     "staff_payments": f_staff,
-                    "hall_rent": f_hall,
+                    "hall_rent": hall_rent_only,
+                    "utilities": utilities_total,
                     "theory_net_profit": theory_net,
                 },
                 "realized": {
-                    "description": "События со starts_at <= сейчас + аренда за прошедшие месяцы периода.",
+                    "description": "События, которые уже прошли, и постоянные расходы за прошедшие месяцы.",
                     "events_booked": len(past_booked),
                     "revenue_total": r_rev,
                     "expenses_total": r_exp,
                     "staff_payments_total": r_staff,
-                    "hall_rent_total": realized_hall,
-                    "profit_total": r_rev - r_exp - r_staff - realized_hall,
+                    "hall_rent_total": realized_rent,
+                    "utilities_total": realized_util,
+                    "profit_total": r_rev - r_exp - r_staff - realized_fixed,
                 },
                 "upcoming": {
-                    "description": "Будущие booked в периоде + аренда за ещё не начавшиеся месяцы.",
+                    "description": "Подтверждённые события впереди и постоянные расходы за будущие месяцы периода.",
                     "events_booked": len(future_booked),
                     "expected_revenue": u_rev,
                     "event_expenses": u_exp,
                     "staff_payments": u_staff,
-                    "hall_rent": upcoming_hall,
-                    "theory_net_profit": u_rev - u_exp - u_staff - upcoming_hall,
+                    "hall_rent": upcoming_rent,
+                    "utilities": upcoming_util,
+                    "theory_net_profit": u_rev - u_exp - u_staff - upcoming_fixed,
                 },
                 **({"include_drafts": True} if include_drafts else {}),
             }

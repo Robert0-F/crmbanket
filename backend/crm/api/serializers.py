@@ -96,6 +96,7 @@ class MonthlyHallRentSerializer(serializers.ModelSerializer):
             "year",
             "month",
             "amount",
+            "utilities_amount",
             "comment",
             "created_at",
             "updated_at",
@@ -109,7 +110,14 @@ class MonthlyHallRentSerializer(serializers.ModelSerializer):
 
     def validate_amount(self, value):
         if value is not None and value < 0:
-            raise serializers.ValidationError("Сумма не может быть отрицательной.")
+            raise serializers.ValidationError("Аренда не может быть отрицательной.")
+        return value
+
+    def validate_utilities_amount(self, value):
+        if value is not None and value < 0:
+            raise serializers.ValidationError(
+                "Коммунальные не могут быть отрицательными."
+            )
         return value
 
     def validate(self, attrs):
@@ -422,6 +430,12 @@ class EventSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["categories"] = list(instance.categories.values_list("code", flat=True))
+        # Internal seed marker must never surface in client UI notes.
+        notes = data.get("notes") or ""
+        if "SHOWCASE_SEED" in notes:
+            data["notes"] = "\n".join(
+                line for line in notes.splitlines() if "SHOWCASE_SEED" not in line
+            ).strip()
         if self.context.get("include_expenses", False):
             payments = instance.staff_payments.select_related("employee").all()
             data["staff_payments"] = EventStaffPaymentSerializer(payments, many=True).data

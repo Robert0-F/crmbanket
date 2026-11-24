@@ -149,7 +149,7 @@ class Command(BaseCommand):
                 name="Сергей Кулагин", role=Employee.Role.COOK, phone="+79031110007"
             ),
             "olga": Employee.objects.create(
-                name="Ольга Менеджерова",
+                name="Ольга Смирнова",
                 role=Employee.Role.MANAGER,
                 phone="+79031110005",
             ),
@@ -163,12 +163,20 @@ class Command(BaseCommand):
         MonthlyHallRent.objects.update_or_create(
             year=2026,
             month=11,
-            defaults={"amount": Decimal("145000"), "comment": "Аренда зала · ноябрь"},
+            defaults={
+                "amount": Decimal("145000"),
+                "utilities_amount": Decimal("42000"),
+                "comment": "Аренда зала · ноябрь",
+            },
         )
         MonthlyHallRent.objects.update_or_create(
             year=2026,
             month=12,
-            defaults={"amount": Decimal("155000"), "comment": "Аренда зала · декабрь (+НГ)"},
+            defaults={
+                "amount": Decimal("155000"),
+                "utilities_amount": Decimal("48000"),
+                "comment": "Аренда зала · декабрь (+НГ)",
+            },
         )
 
         clients_spec = [

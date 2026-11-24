@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom'
 import { api, ApiError, type CalendarDay, type StatsSummary } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import { useDemo } from '../auth/DemoContext'
+import { CalendarLegend } from '../components/CalendarLegend'
 import { DaySheet } from '../components/DaySheet'
 import { MetricBlock } from '../components/MetricBlock'
 import { MonthCalendar, getDayData } from '../components/MonthCalendar'
@@ -78,6 +79,7 @@ export function CalendarPage() {
   }, [days, month, stats])
 
   const avgCheck = useMemo(() => {
+    if (stats?.avg_check_per_guest != null) return stats.avg_check_per_guest
     if (!stats || !stats.events_booked) return null
     return stats.revenue_total / stats.events_booked
   }, [stats])
@@ -94,18 +96,18 @@ export function CalendarPage() {
       {loading ? <div className="banner banner-info">Обновляем месяц…</div> : null}
 
       {isOwner ? (
-        <div className="metric-strip metric-strip-air" key={monthKey + '-metrics'}>
-          <MetricBlock label="Выручка" value={formatMoney(stats?.revenue_total)} />
-          <MetricBlock label="Расходы" value={formatMoney(stats?.expenses_total)} />
+        <div className="metric-strip metric-strip-hero metric-strip-air" key={monthKey + '-metrics'}>
           <MetricBlock
-            label="Средний чек"
-            value={formatMoney(avgCheck)}
-            delta="за открытый месяц"
+            label="Выручка"
+            value={formatMoney(stats?.revenue_total)}
+            delta={stats ? `${stats.events_booked} подтверждённых` : undefined}
           />
+          <MetricBlock label="Расходы" value={formatMoney(stats?.expenses_total)} delta="по событиям" />
+          <MetricBlock label="Средний чек" value={formatMoney(avgCheck)} delta="на гостя" />
           <MetricBlock
             label="Загрузка"
             value={occupancy == null ? '—' : `${occupancy}%`}
-            delta={stats ? `${stats.events_booked} подтв.` : undefined}
+            delta="занятых дней месяца"
           />
         </div>
       ) : (
@@ -125,7 +127,7 @@ export function CalendarPage() {
         </div>
       )}
 
-      <div className="workspace-split">
+      <div className="workspace-split calendar-with-legend">
         <MonthCalendar
           month={month}
           days={days}
@@ -139,26 +141,28 @@ export function CalendarPage() {
           headerExtra={isOwner ? shareButton : null}
         />
 
-        {selected ? (
-          <>
+        <aside className="calendar-side">
+          <CalendarLegend />
+          {selected ? (
             <DaySheet
               date={selected}
               day={selectedDay}
               onClose={() => setSelected(null)}
               variant="panel"
             />
-            <DaySheet
-              date={selected}
-              day={selectedDay}
-              onClose={() => setSelected(null)}
-              variant="sheet"
-            />
-          </>
-        ) : (
-          <aside className="day-sheet-desktop">
-            <p style={{ color: 'var(--color-ink-muted)', margin: 0 }}>Выберите день</p>
-          </aside>
-        )}
+          ) : (
+            <p className="day-sheet-hint">Выберите день, чтобы увидеть события</p>
+          )}
+        </aside>
+
+        {selected ? (
+          <DaySheet
+            date={selected}
+            day={selectedDay}
+            onClose={() => setSelected(null)}
+            variant="sheet"
+          />
+        ) : null}
       </div>
 
       <ShareLinkDialog month={month} open={shareOpen} onClose={() => setShareOpen(false)} />

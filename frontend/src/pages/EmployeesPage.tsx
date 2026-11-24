@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, isNotFound, type Employee, type EmployeeRole } from '../api'
 import { apiRequest } from '../api/client'
+import { useDemo } from '../auth/DemoContext'
 import { EmptyState } from '../components/EmptyState'
 import { EMPLOYEE_ROLE_LABEL, EMPLOYEE_ROLES, formatDateRu, formatPhone } from '../utils/format'
 
@@ -12,6 +13,7 @@ const emptyForm = {
 }
 
 export function EmployeesPage() {
+  const { readonly, openCta } = useDemo()
   const [employees, setEmployees] = useState<Employee[]>([])
   const [roleFilter, setRoleFilter] = useState<EmployeeRole | ''>('')
   const [error, setError] = useState<string | null>(null)
@@ -77,6 +79,10 @@ export function EmployeesPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (readonly) {
+      openCta('save')
+      return
+    }
     if (!form.name.trim()) {
       setError('Укажите имя')
       return
@@ -132,12 +138,25 @@ export function EmployeesPage() {
         <button
           type="button"
           className="btn btn-primary"
-          disabled={!apiReady}
-          onClick={() => (showForm && !editingId ? setShowForm(false) : openCreate())}
+          disabled={!apiReady && !readonly}
+          onClick={() => {
+            if (readonly) {
+              openCta()
+              return
+            }
+            if (showForm && !editingId) setShowForm(false)
+            else openCreate()
+          }}
         >
-          {showForm && !editingId ? 'Скрыть' : '+ Сотрудник'}
+          {readonly ? 'Запросить ключ' : showForm && !editingId ? 'Скрыть' : '+ Сотрудник'}
         </button>
       </div>
+
+      {readonly ? (
+        <p style={{ margin: 0, color: 'var(--color-ink-muted)', fontSize: 'var(--text-sm)' }}>
+          Команда зала для демо: официанты, повара и менеджеры. Изменения — по персональному ключу.
+        </p>
+      ) : null}
 
       <div className="row">
         <button
@@ -261,24 +280,26 @@ export function EmployeesPage() {
                   {emp.birth_date ? ` · ${formatDateRu(emp.birth_date)}` : ''}
                 </div>
               </div>
-              <div className="row" style={{ gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={() => openEdit(emp)}
-                >
-                  Изменить
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  disabled={busy}
-                  onClick={() => void onDelete(emp.id)}
-                >
-                  Удалить
-                </button>
-              </div>
+              {readonly ? null : (
+                <div className="row" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busy}
+                    onClick={() => openEdit(emp)}
+                  >
+                    Изменить
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={busy}
+                    onClick={() => void onDelete(emp.id)}
+                  >
+                    Удалить
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>

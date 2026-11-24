@@ -258,6 +258,7 @@ export interface MonthlyHallRent {
   year: number
   month: number
   amount: number
+  utilities_amount?: number
   comment?: string
 }
 
@@ -265,6 +266,7 @@ export interface MonthlyHallRentWrite {
   year: number
   month: number
   amount: number
+  utilities_amount?: number
   comment?: string
 }
 
@@ -276,6 +278,7 @@ export interface StatsForecastBlock {
   event_expenses: number
   staff_payments: number
   hall_rent: number
+  utilities?: number
   theory_net_profit: number
 }
 
@@ -286,11 +289,13 @@ export interface StatsSplitBlock {
   expenses_total?: number
   staff_payments_total?: number
   hall_rent_total?: number
+  utilities_total?: number
   profit_total?: number
   expected_revenue?: number
   event_expenses?: number
   staff_payments?: number
   hall_rent?: number
+  utilities?: number
   theory_net_profit?: number
 }
 
@@ -300,10 +305,13 @@ export interface StatsSummary {
   events_draft: number
   events_cancelled: number
   events_hold?: number
+  guests_total?: number
+  avg_check_per_guest?: number | null
   revenue_total: number
   expenses_total: number
   staff_payments_total?: number
   hall_rent_total?: number
+  utilities_total?: number
   profit_total: number
   expenses_by_kind: Partial<Record<ExpenseKind, number>>
   forecast?: StatsForecastBlock

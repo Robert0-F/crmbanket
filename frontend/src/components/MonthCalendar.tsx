@@ -81,31 +81,24 @@ export function MonthCalendar({
           const active = events.filter((e) => e.status === 'booked' || e.status === 'hold')
           const cancelledOnly =
             events.length > 0 && events.every((e) => e.status === 'cancelled')
-          const busyCount = active.length
+          const hasBooked = active.some((e) => e.status === 'booked')
           const hasHold = active.some((e) => e.status === 'hold')
-          const conflict = Boolean(
-            data?.has_conflict ||
-              data?.has_density_warning ||
-              (data?.warnings && data.warnings.length > 0),
-          )
-          const busyClass =
-            busyCount >= 2
-              ? 'busy-full'
-              : busyCount === 1
-                ? 'busy'
-                : data?.busy
-                  ? 'busy-soft'
-                  : ''
+          const busyCount = active.length
+
+          // Green = confirmed, gray = hold-only (or hold present without booked).
+          let statusClass = ''
+          if (hasBooked && hasHold) statusClass = 'day-booked day-mixed'
+          else if (hasBooked) statusClass = 'day-booked'
+          else if (hasHold) statusClass = 'day-hold'
+          else if (data?.busy) statusClass = 'day-booked day-soft'
 
           const classes = [
             'day-cell',
             !isSameMonth(day, month) ? 'outside' : '',
             isToday(day) ? 'today' : '',
             selected && isSameDay(day, selected) ? 'selected' : '',
-            busyClass,
+            statusClass,
             cancelledOnly ? 'has-cancelled-only' : '',
-            conflict ? 'has-conflict' : '',
-            hasHold ? 'has-hold' : '',
           ]
             .filter(Boolean)
             .join(' ')
@@ -119,12 +112,19 @@ export function MonthCalendar({
               onClick={() => onSelectDay(day)}
               aria-pressed={!!(selected && isSameDay(day, selected))}
               aria-label={`${format(day, 'dd.MM.yyyy', { locale: ru })}${
-                busyCount ? `, ${busyCount} занято` : cancelledOnly ? ', отменённые' : ''
-              }${conflict ? ', предупреждение' : ''}`}
+                busyCount
+                  ? `, ${busyCount} занято`
+                  : cancelledOnly
+                    ? ', отменённые'
+                    : ''
+              }`}
             >
               <span className="num">{format(day, 'd')}</span>
               {(busyCount > 0 || cancelledOnly) && (
-                <span className={`dot${conflict ? ' dot-conflict' : hasHold ? ' dot-hold' : ''}`} aria-hidden />
+                <span
+                  className={`dot${hasHold && !hasBooked ? ' dot-hold' : hasBooked ? ' dot-booked' : ''}`}
+                  aria-hidden
+                />
               )}
             </button>
           )

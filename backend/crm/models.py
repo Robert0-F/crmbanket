@@ -298,7 +298,13 @@ class EventStaffPayment(models.Model):
 class MonthlyHallRent(models.Model):
     year = models.PositiveIntegerField("Год")
     month = models.PositiveIntegerField("Месяц")
-    amount = models.DecimalField("Сумма", max_digits=12, decimal_places=2)
+    amount = models.DecimalField("Аренда зала", max_digits=12, decimal_places=2)
+    utilities_amount = models.DecimalField(
+        "Коммунальные услуги",
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0"),
+    )
     comment = models.CharField("Комментарий", max_length=500, blank=True, default="")
     created_at = models.DateTimeField("Создан", auto_now_add=True)
     updated_at = models.DateTimeField("Обновлён", auto_now=True)
@@ -324,7 +330,15 @@ class MonthlyHallRent(models.Model):
         if self.month is not None and not (1 <= int(self.month) <= 12):
             raise ValidationError({"month": "Месяц должен быть от 1 до 12."})
         if self.amount is not None and self.amount < 0:
-            raise ValidationError({"amount": "Сумма не может быть отрицательной."})
+            raise ValidationError({"amount": "Аренда не может быть отрицательной."})
+        if self.utilities_amount is not None and self.utilities_amount < 0:
+            raise ValidationError(
+                {"utilities_amount": "Коммунальные не могут быть отрицательными."}
+            )
+
+    @property
+    def fixed_total(self) -> Decimal:
+        return Decimal(self.amount or 0) + Decimal(self.utilities_amount or 0)
 
 
 class HallSettings(models.Model):

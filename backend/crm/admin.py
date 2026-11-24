@@ -95,7 +95,7 @@ class EventStaffPaymentAdmin(admin.ModelAdmin):
 
 @admin.register(MonthlyHallRent)
 class MonthlyHallRentAdmin(admin.ModelAdmin):
-    list_display = ("year", "month", "amount", "comment", "updated_at")
+    list_display = ("year", "month", "amount", "utilities_amount", "comment", "updated_at")
     list_filter = ("year",)
 
 
