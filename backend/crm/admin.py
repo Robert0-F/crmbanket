@@ -11,6 +11,7 @@ from .models import (
     ExpenseLine,
     HallSettings,
     MonthlyHallRent,
+    Scratchpad,
     StaffRole,
 )
 
@@ -128,3 +129,10 @@ class AvailabilityShareAdmin(admin.ModelAdmin):
         "created_at",
     )
     list_filter = ("revoked_at",)
+
+
+@admin.register(Scratchpad)
+class ScratchpadAdmin(admin.ModelAdmin):
+    list_display = ("slug", "updated_at")
+    search_fields = ("slug",)
+

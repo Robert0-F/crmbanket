@@ -1293,3 +1293,124 @@ a:hover {
     animation: none !important;
   }
 }
+
+/* Minimal personal scratchpad (/robert-2026-11-30) */
+.scratchpad-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #f5f6f4;
+  color: var(--color-ink);
+}
+
+.scratchpad-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.scratchpad-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.scratchpad-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+}
+
+.scratchpad-status {
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.scratchpad-status-saved {
+  color: var(--color-success);
+}
+
+.scratchpad-status-dirty {
+  color: #8a5a19;
+}
+
+.scratchpad-status-error {
+  color: var(--color-danger);
+  font-weight: var(--weight-medium);
+}
+
+.scratchpad-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.scratchpad-error {
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-danger) 25%, transparent);
+  font-size: var(--text-sm);
+}
+
+.scratchpad-main {
+  flex: 1;
+  display: flex;
+  padding: var(--space-3) var(--space-4);
+}
+
+.scratchpad-editor {
+  flex: 1;
+  width: 100%;
+  min-height: calc(100dvh - 140px);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 14px;
+  line-height: 1.55;
+  tab-size: 4;
+  resize: none;
+}
+
+.scratchpad-editor:focus {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+.scratchpad-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--color-ink-faint);
+}
+
+@media (max-width: 600px) {
+  .scratchpad-header,
+  .scratchpad-main,
+  .scratchpad-footer {
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
+
+  .scratchpad-editor {
+    padding: var(--space-3);
+    font-size: 13px;
+  }
+}
+

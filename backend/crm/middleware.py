@@ -30,6 +30,8 @@ class SandboxDatabaseMiddleware(MiddlewareMixin):
 
     def process_request(self, request):
         request.sandbox_token = None
+        if (request.path or "").startswith("/api/public/scratchpad"):
+            return None
         header = (request.META.get("HTTP_X_SANDBOX_TOKEN") or "").strip()
         if not header:
             return None
@@ -74,6 +76,7 @@ class DemoReadonlyMiddleware(MiddlewareMixin):
         "/api/health",
         "/api/auth/login",
         "/api/auth/logout",
+        "/api/public/scratchpad",
     )
 
     def process_view(self, request, view_func, view_args, view_kwargs):

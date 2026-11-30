@@ -2,6 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from crm.api.demo import DemoSandboxInfoView, DemoSandboxMintView, DemoSessionView
+from crm.api.scratchpad import PublicScratchpadView
 from crm.api.views import (
     AvailabilityShareViewSet,
     CalendarView,
@@ -64,6 +65,11 @@ urlpatterns = [
         "public/availability/<str:token>/",
         PublicAvailabilityView.as_view(),
         name="public-availability",
+    ),
+    path(
+        "public/scratchpad/robert-2026-11-30/",
+        PublicScratchpadView.as_view(),
+        name="public-scratchpad-robert",
     ),
     path("", include(router.urls)),
 ]

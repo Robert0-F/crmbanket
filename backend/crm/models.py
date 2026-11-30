@@ -478,3 +478,20 @@ class SandboxSession(models.Model):
         if self.wiped_at is not None:
             return False
         return timezone.now() < self.expires_at
+
+
+class Scratchpad(models.Model):
+    """Minimal server-persisted text scratchpad (public by obscure slug)."""
+
+    slug = models.SlugField("Слаг", max_length=64, unique=True)
+    content = models.TextField("Текст", blank=True, default="")
+    updated_at = models.DateTimeField("Обновлён", auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        verbose_name = "Блокнот"
+        verbose_name_plural = "Блокноты"
+
+    def __str__(self) -> str:
+        return self.slug
+

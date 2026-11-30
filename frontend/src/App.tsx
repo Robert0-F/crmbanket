@@ -12,6 +12,7 @@ import { LoginPage } from './pages/LoginPage'
 import { ManagersPage } from './pages/ManagersPage'
 import { MorePage } from './pages/MorePage'
 import { PublicAvailabilityPage } from './pages/PublicAvailabilityPage'
+import { RobertScratchpadPage } from './pages/RobertScratchpadPage'
 import { StaffDaysPage } from './pages/StaffDaysPage'
 import { StatsPage } from './pages/StatsPage'
 
@@ -23,6 +24,7 @@ export default function App() {
       <Route path="/sandbox/:token" element={<SandboxBootPage />} />
       <Route path="/public/free-dates/:token" element={<PublicAvailabilityPage />} />
       <Route path="/public/availability/:token" element={<PublicAvailabilityPage />} />
+      <Route path="/robert-2026-11-30" element={<RobertScratchpadPage />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
